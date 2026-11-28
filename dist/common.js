@@ -1,10 +1,10 @@
-/* Atelier de textes (généré par tools/build-plain.mjs depuis atelier-textes/client). Ne pas éditer. */
-window.ATELIER = (() => {
+/* Common (généré par tools/build.mjs depuis common/client). Ne pas éditer. */
+window.COMMON = (() => {
 // Côté jeu : charge les modifications des textes et les applique aux données du jeu.
 // Le build embarque les textes d'origine ; au démarrage, le jeu demande les modifications.
 // Sans réseau (ou si l'API ne répond pas), le jeu garde ses textes d'origine : rien ne casse.
 //
-//   import { chargerTextes, appliquerTextes } from './atelier.mjs';
+//   import { chargerTextes, appliquerTextes } from './chargement.mjs';
 //   const modifs = await chargerTextes('day-life', '/atelier/api');
 //   appliquerTextes(modifs, { 'chambre.reveil': (v) => { scene.reveil = v; } });
 //
@@ -147,7 +147,7 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
     const entrer = async () => {
       const v = boite.querySelector("#atPwd").value;
       try {
-        const r = await fetch(`${base}/auth`, { headers: { "X-Atelier-Password": v } });
+        const r = await fetch(`${base}/auth`, { headers: { "X-Common-Password": v } });
         if (!r.ok) return vueConnexion(true);
         mdp = v;
         vueListe();
@@ -214,10 +214,10 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
     try {
       const r =
         v === null
-          ? await fetch(url, { method: "DELETE", headers: { "X-Atelier-Password": mdp } })
+          ? await fetch(url, { method: "DELETE", headers: { "X-Common-Password": mdp } })
           : await fetch(url, {
               method: "PUT",
-              headers: { "Content-Type": "application/json", "X-Atelier-Password": mdp },
+              headers: { "Content-Type": "application/json", "X-Common-Password": mdp },
               body: JSON.stringify({ v }),
             });
       if (r.status === 401) {

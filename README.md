@@ -1,44 +1,62 @@
-# Atelier de textes
+# Common
 
-Service commun aux jeux de zedtk.com pour modifier les textes (répliques, dialogues, descriptions) sans republier le jeu.
-Les modifications sont enregistrées dans PostgreSQL et appliquées aux joueurs au chargement suivant.
+Services communs aux jeux de zedtk.com. Un seul service sur le VPS, plusieurs fonctions :
+
+1. **Textes éditables** : les jeux lisent les modifications des textes (répliques, descriptions) et l'éditeur les enregistre dans PostgreSQL. Les joueurs les voient au chargement suivant, sans republier le jeu.
+2. **Accès aux jeux protégés** : formulaire de mot de passe et cookie signé pour les jeux qui en ont besoin (La cocotte à Gégé, Witch'rok, Un Noël au Vietnam).
+
+Le code de sprite-editor n'a plus de rôle dans ces accès : la galerie de Trotteur reste dans son propre dépôt.
 
 ## Ce qu'il y a dans ce dépôt
 
-- `server/` : API HTTP sans framework (`node:http`) et stockage (`store.mjs`). Tests : `npm test`.
-- `client/atelier.mjs` : côté jeu, charge les modifications et les applique aux données. Sans réseau, le jeu garde ses textes d'origine.
+- `server/index.mjs` : API des textes, sans framework (`node:http`). `server/store.mjs` : stockage (PostgreSQL ou mémoire). `server/main.mjs` : lancement.
+- `server/acces.mjs` : formulaire de mot de passe et cookie signé pour les jeux protégés.
+- `client/` : côté jeu. `chargement.mjs` charge les modifications, `textes.mjs` fournit `TX(clé, défaut)`, `editeur.mjs` est l'éditeur ouvert depuis le menu du jeu.
+- `tools/build.mjs` : produit `dist/common.js`, un script classique qui expose `window.COMMON`. Les jeux l'embarquent dans leur build.
 - `deploy/` : service systemd, bloc nginx et script d'installation unique sur le VPS.
-- `.github/workflows/deploy-atelier.yml` : tests puis déploiement à chaque push sur `main`.
+- `.github/workflows/deploy-common.yml` : tests, puis déploiement à chaque push sur `main`.
 
-## API
+## API des textes
 
 | Méthode | Chemin | Auth | Rôle |
 |---|---|---|---|
 | GET | `/api/textes/<jeu>` | non | toutes les modifications du jeu : `{ clé: valeur }` |
 | PUT | `/api/textes/<jeu>/<clé>` | oui | corps `{ "v": "texte" }` ou `{ "v": ["réplique 1", "réplique 2"] }` |
 | DELETE | `/api/textes/<jeu>/<clé>` | oui | retour à la valeur d'origine du build |
-| GET | `/api/auth` | oui | vérifie le mot de passe |
+| GET | `/api/auth` | oui | vérifie le mot de passe de l'éditeur |
 
-L'authentification passe par l'en-tête `X-Atelier-Password`, comparé à la variable `ATELIER_PASSWORD`. Sans elle, l'écriture est refusée (503). Après 20 échecs par adresse, les tentatives sont bloquées 15 minutes.
+L'authentification passe par l'en-tête `X-Common-Password`, comparé à `COMMON_PASSWORD` (l'ancien en-tête `X-Atelier-Password` et la variable `ATELIER_PASSWORD` sont encore acceptés pendant la transition). Sans mot de passe, l'écriture est refusée (503). Après 20 échecs par adresse, les tentatives sont bloquées 15 minutes.
+
+## Accès aux jeux protégés
+
+| Méthode | Chemin | Rôle |
+|---|---|---|
+| GET | `/api/acces/<jeu>/login` | formulaire de mot de passe |
+| POST | `/api/acces/<jeu>/login` | vérifie le mot de passe, pose le cookie (7 jours) |
+| GET | `/api/acces/<jeu>/check` | 204 si le cookie est valide, 401 sinon (utilisé par nginx) |
+| GET | `/api/acces/<jeu>/logout` | efface le cookie |
+
+Jeux protégés : `noel`, `witchrok`, `cocotte`. Variables : `ACCES_NOEL_PASSWORD`, `ACCES_WITCHROK_PASSWORD`, `ACCES_COCOTTE_PASSWORD`, et `ACCES_SECRET` pour signer les cookies. Un jeu sans mot de passe défini est fermé. Dix échecs par adresse en quinze minutes bloquent les tentatives.
 
 ## Données
 
-Une seule table, `textes (jeu, k, v jsonb, par, quand)`, avec une ligne par jeu et par clé. Un jeu ne voit que ses propres lignes. Les clés suivent le chemin dans les données du jeu (par exemple `chambre.reveil`), ce qui permet de les retrouver quand on modifie le code.
+Une seule table, `textes (jeu, k, v jsonb, par, quand)`, avec une ligne par jeu et par clé. Les clés suivent le chemin dans les données du jeu (par exemple `chambre.porte.examiner`), ce qui permet de les retrouver quand on modifie le code.
 
 ## Décisions
 
 - Un seul service pour tous les jeux, parce que la plupart sont des pages statiques sans backend.
 - Lecture publique, écriture protégée : les joueurs voient les modifications, seul l'éditeur écrit.
 - Le contenu n'est pas interprété : le service ne connaît ni les personnages ni les scènes. Chaque jeu décide comment appliquer ses clés.
-- Les jeux embarquent `client/atelier.mjs` au moment du build ; ils ne dépendent pas de ce dépôt à l'exécution.
+- Les jeux embarquent `dist/common.js` au moment du build ; ils ne dépendent pas de ce dépôt à l'exécution.
 
-## À venir
+## Noms restés sur le VPS
 
-L'interface d'édition (liste par catégorie, validation des textes nouveaux, visualisation) reprendra l'éditeur de Farmwest, avec un adaptateur par jeu.
+Le dépôt s'appelle `common`, mais ces noms sur le serveur n'ont pas encore été renommés, pour ne pas casser le service en production : le service systemd `atelier`, le dossier `/srv/atelier-server`, le fichier `/etc/atelier.env`, et la règle sudo `atelier-deploy`. Le déploiement en tient compte. Les renommer est une étape à part, à faire sur le serveur.
 
 ## Développement
 
 ```sh
-npm test            # tests du serveur et du client, sans base ni réseau
-PORT=3200 node server/main.mjs   # sans DATABASE_URL : stockage en mémoire, pour essayer
+npm test                          # tests du serveur et du client, sans base ni réseau
+node tools/build.mjs              # regénère dist/common.js
+PORT=3200 node server/main.mjs    # sans DATABASE_URL : stockage en mémoire, pour essayer
 ```
