@@ -25,7 +25,7 @@ Le code de sprite-editor n'a plus de rôle dans ces accès : la galerie de Trott
 | DELETE | `/api/textes/<jeu>/<clé>` | oui | retour à la valeur d'origine du build |
 | GET | `/api/auth` | oui | vérifie le mot de passe de l'éditeur |
 
-L'authentification passe par l'en-tête `X-Common-Password`, comparé à `COMMON_PASSWORD` (l'ancien en-tête `X-Atelier-Password` et la variable `ATELIER_PASSWORD` sont encore acceptés pendant la transition). Sans mot de passe, l'écriture est refusée (503). Après 20 échecs par adresse, les tentatives sont bloquées 15 minutes.
+L'authentification passe par l'en-tête `X-Common-Password`, comparé à `COMMON_PASSWORD`. L'ancien en-tête `X-Atelier-Password` et la variable `ATELIER_PASSWORD` sont encore acceptés pour les jeux déjà publiés. Sans mot de passe, l'écriture est refusée (503). Après 20 échecs par adresse, les tentatives sont bloquées 15 minutes.
 
 ## Accès aux jeux protégés
 
@@ -49,9 +49,9 @@ Une seule table, `textes (jeu, k, v jsonb, par, quand)`, avec une ligne par jeu 
 - Le contenu n'est pas interprété : le service ne connaît ni les personnages ni les scènes. Chaque jeu décide comment appliquer ses clés.
 - Les jeux embarquent `dist/common.js` au moment du build ; ils ne dépendent pas de ce dépôt à l'exécution.
 
-## Noms restés sur le VPS
+## Sur le VPS
 
-Le dépôt s'appelle `common`, mais ces noms sur le serveur n'ont pas encore été renommés, pour ne pas casser le service en production : le service systemd `atelier`, le dossier `/srv/atelier-server`, le fichier `/etc/atelier.env`, et la règle sudo `atelier-deploy`. Le déploiement en tient compte. Les renommer est une étape à part, à faire sur le serveur.
+Le service systemd, le dossier `/srv/common-server`, le fichier `/etc/common.env`, la base `common` et son rôle PostgreSQL portent le même nom que le dépôt.
 
 ## Développement
 

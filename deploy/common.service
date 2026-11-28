@@ -5,11 +5,11 @@ After=network.target postgresql.service
 [Service]
 Type=simple
 User=deploy
-WorkingDirectory=/srv/atelier-server
+WorkingDirectory=/srv/common-server
 Environment=PORT=3200
 # DATABASE_URL, COMMON_PASSWORD, ACCES_* sont lus dans ce fichier (créé par setup-server.sh, droits 600)
-EnvironmentFile=/etc/atelier.env
-ExecStart=/usr/bin/node /srv/atelier-server/server/main.mjs
+EnvironmentFile=/etc/common.env
+ExecStart=/usr/bin/node /srv/common-server/server/main.mjs
 Restart=on-failure
 NoNewPrivileges=true
 PrivateTmp=true
