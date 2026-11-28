@@ -68,3 +68,7 @@ PORT=3200 node server/main.mjs    # sans DATABASE_URL : stockage en mémoire, po
 - Un `PUT /api/textes/...` avec `valide: true` valide aussi les empreintes de la valeur envoyée.
 - L'éditeur accepte `seuil` (alerte du résumé par salle), `registre[].salle` et `registre[].categorie` (regroupement du résumé).
 - Tests navigateur de l'éditeur : `node tests/editeur.e2e.mjs` (Playwright installé).
+
+## Page d'accueil zedtk.com
+
+Le dossier `site/` contient la page d'accueil (`index.html`, favicons). Le workflow `deploy-accueil.yml` la copie dans `/var/www/zedtk/` à chaque push sur main, sans rien supprimer : les dossiers des jeux ne sont pas touchés. Pour ajouter un jeu, ajoute sa carte dans `site/index.html`.

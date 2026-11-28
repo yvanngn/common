@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zedtk</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; min-height: 100vh; font-family: system-ui, sans-serif; display: grid; place-items: center; background: #f4efe4; color: #2b2118; }
+  main { width: min(680px, 92vw); padding: 2rem 0; }
+  h1 { font-size: 1.6rem; margin: 0 0 1.5rem; text-align: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.25rem; }
+  a.card { display: block; text-decoration: none; color: inherit; background: #fffdf7; border-radius: 14px; padding: 1.25rem; box-shadow: 0 2px 10px rgba(0,0,0,.12); transition: transform .15s; }
+  a.card:hover, a.card:focus-visible { transform: translateY(-3px); }
+  a.card img { width: 72px; height: 72px; border-radius: 12px; display: block; margin-bottom: .75rem; }
+  a.card h2 { font-size: 1.15rem; margin: 0 0 .35rem; }
+  a.card p { margin: 0; font-size: .95rem; opacity: .8; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #1d1a16; color: #efe7d8; }
+    a.card { background: #2a251f; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>zedtk</h1>
+  <div class="grid">
+    <a class="card" href="/farmwest/">
+      <img src="/farmwest/icons/icon-192.png" alt="">
+      <h2>Farmwest</h2>
+      <p>Ta ferme dans le Far West, seul ou à plusieurs.</p>
+    </a>
+    <a class="card" href="/brawl/">
+      <img src="/favicon.png" alt="">
+      <h2>Brawl</h2>
+      <p>Razzia de gemmes en 3D, en multijoueur.</p>
+    </a>
+  </div>
+</main>
+</body>
+</html>

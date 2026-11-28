@@ -1,0 +1,33 @@
+# Page d'accueil de zedtk.com (dossier site/) : à chaque push sur main, index.html et les icônes sont copiés dans /var/www/zedtk/.
+# Aucune suppression : les dossiers des jeux (farmwest/, brawl/, noel-vietnam/, witchrok/, cocotte/…) ne sont jamais touchés.
+name: Déploiement page d'accueil zedtk.com
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/deploy-accueil.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifie que la page contient les liens des jeux
+        run: |
+          grep -q 'href="/farmwest/"' site/index.html
+          grep -q 'href="/brawl/"' site/index.html
+      - name: Copie sur le VPS (sans suppression)
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          [ -n "$HOST" ] || { echo "::error::Secret VPS_HOST vide ou absent"; exit 1; }
+          [ -n "$KEY" ] || { echo "::error::Secret VPS_SSH_KEY vide ou absent"; exit 1; }
+          install -m 600 /dev/null ~/deploy_key && printf '%s\n' "$KEY" | tr -d '\r' > ~/deploy_key
+          ssh-keygen -y -f ~/deploy_key > /dev/null || { echo "::error::VPS_SSH_KEY n'est pas une clé privée valide"; exit 1; }
+          mkdir -p ~/.ssh && ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          rsync -az --include='*.html' --include='*.png' --exclude='*' -e "ssh -i ~/deploy_key -o BatchMode=yes" site/ deploy@"$HOST":/var/www/zedtk/
