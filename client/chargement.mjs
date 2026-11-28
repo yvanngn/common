@@ -2,7 +2,7 @@
 // Le build embarque les textes d'origine ; au démarrage, le jeu demande les modifications.
 // Sans réseau (ou si l'API ne répond pas), le jeu garde ses textes d'origine : rien ne casse.
 //
-//   import { chargerTextes, appliquerTextes } from './atelier.mjs';
+//   import { chargerTextes, appliquerTextes } from './chargement.mjs';
 //   const modifs = await chargerTextes('day-life', '/atelier/api');
 //   appliquerTextes(modifs, { 'chambre.reveil': (v) => { scene.reveil = v; } });
 //

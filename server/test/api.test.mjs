@@ -16,7 +16,7 @@ async function start(password = MDP) {
 const put = (base, chemin, corps, mdp = MDP) =>
   fetch(`${base}${chemin}`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json", "X-Atelier-Password": mdp },
+    headers: { "Content-Type": "application/json", "X-Common-Password": mdp },
     body: JSON.stringify(corps),
   });
 
@@ -44,7 +44,7 @@ test("écriture refusée sans le bon mot de passe", async (t) => {
   assert.deepEqual(await (await fetch(`${s.base}/api/textes/day-life`)).json(), {});
 });
 
-test("sans ATELIER_PASSWORD, l'écriture est désactivée (503)", async (t) => {
+test("sans COMMON_PASSWORD, l'écriture est désactivée (503)", async (t) => {
   const s = await start("");
   t.after(s.close);
   assert.equal((await put(s.base, "/api/textes/day-life/a", { v: "x" })).status, 503);
@@ -54,7 +54,7 @@ test("suppression : retour à la valeur d'origine", async (t) => {
   const s = await start();
   t.after(s.close);
   await put(s.base, "/api/textes/day-life/a", { v: "modifié" });
-  const r = await fetch(`${s.base}/api/textes/day-life/a`, { method: "DELETE", headers: { "X-Atelier-Password": MDP } });
+  const r = await fetch(`${s.base}/api/textes/day-life/a`, { method: "DELETE", headers: { "X-Common-Password": MDP } });
   assert.equal(r.status, 200);
   assert.deepEqual(await (await fetch(`${s.base}/api/textes/day-life`)).json(), {});
 });
@@ -79,8 +79,8 @@ test("valeurs trop longues ou mal typées refusées", async (t) => {
 test("mot de passe vérifié par /api/auth", async (t) => {
   const s = await start();
   t.after(s.close);
-  assert.equal((await fetch(`${s.base}/api/auth`, { headers: { "X-Atelier-Password": MDP } })).status, 200);
-  assert.equal((await fetch(`${s.base}/api/auth`, { headers: { "X-Atelier-Password": "x" } })).status, 401);
+  assert.equal((await fetch(`${s.base}/api/auth`, { headers: { "X-Common-Password": MDP } })).status, 200);
+  assert.equal((await fetch(`${s.base}/api/auth`, { headers: { "X-Common-Password": "x" } })).status, 401);
 });
 
 test("validerValeur : cas de base", () => {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appliquerTextes, appliquerDans, chargerTextes } from "../atelier.mjs";
+import { appliquerTextes, appliquerDans, chargerTextes } from "../chargement.mjs";
 
 test("appliquerTextes : seules les clés connues sont appliquées, une erreur n'arrête pas le reste", () => {
   const recu = {};

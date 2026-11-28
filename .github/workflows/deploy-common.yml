@@ -1,6 +1,6 @@
-name: Déploiement de l'atelier de textes
+name: Déploiement du service commun (common)
 
-# À chaque push sur main : tests, puis copie de l'API sur le VPS et redémarrage du service « atelier ».
+# À chaque push sur main : tests, puis copie du service sur le VPS et redémarrage du service « atelier » (nom du service sur le VPS, inchangé pour l'instant).
 # Secrets à créer dans ce dépôt : VPS_HOST (179.237.81.198) et VPS_SSH_KEY (clé de déploiement).
 
 on:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploiement-atelier
+  group: deploiement-common
   cancel-in-progress: true
 
 jobs:

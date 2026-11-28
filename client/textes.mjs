@@ -5,7 +5,7 @@
 //   tx.TX('chambre.armoire.deja_ouverte', "Elle est déjà ouverte.")
 //   await tx.charger();   // au démarrage, pour récupérer les modifications (non bloquant)
 
-import { chargerTextes } from "./atelier.mjs";
+import { chargerTextes } from "./chargement.mjs";
 
 /** Une modification n'est retenue que si c'est un texte (chaîne) ou une liste de chaînes non vide. */
 export function valeurValide(v) {

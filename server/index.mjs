@@ -1,11 +1,13 @@
-// Atelier de textes : API commune aux jeux de zedtk.com.
+// Common : services communs aux jeux de zedtk.com (textes éditables, accès par mot de passe).
 //
 //   GET    /api/textes/:jeu              -> { clé: valeur }   (public : les jeux lisent leurs modifications)
 //   PUT    /api/textes/:jeu/:clé         -> 200 (auth)       corps JSON { "v": "texte" } ou { "v": ["…", "…"] }
 //   DELETE /api/textes/:jeu/:clé         -> 200 (auth)       retour à la valeur d'origine du build
 //   GET    /api/auth                     -> 200 si le mot de passe est bon (auth)
+//   /api/acces/<jeu>/(login|check|logout)  accès par mot de passe aux jeux protégés (voir acces.mjs)
 //
-// Auth : en-tête X-Atelier-Password, comparé à ATELIER_PASSWORD (sans lui, l'écriture est refusée).
+// Auth : en-tête X-Common-Password (X-Atelier-Password accepté pendant la transition), comparé à COMMON_PASSWORD
+// (ou ATELIER_PASSWORD si COMMON_PASSWORD est absent). Sans mot de passe, l'écriture est refusée.
 // Les jeux sont des pages statiques : elles n'appellent que la lecture, et l'éditeur seul écrit.
 
 import { createServer } from "node:http";
@@ -59,16 +61,16 @@ function lireCorps(req) {
   });
 }
 
-export function createApp({ store, password, now = () => Date.now() }) {
+export function createApp({ store, password, acces = null, now = () => Date.now() }) {
   const attendu = password ? sha256(password) : null;
   const echecs = new Map();
 
   function verifier(req) {
-    if (!attendu) throw new HttpError(503, "écriture désactivée : ATELIER_PASSWORD non défini");
+    if (!attendu) throw new HttpError(503, "écriture désactivée : COMMON_PASSWORD non défini");
     const ip = req.socket.remoteAddress || "?";
     const f = echecs.get(ip);
     if (f && now() - f.depuis < FENETRE_MS && f.n >= MAX_ECHECS) throw new HttpError(429, "trop de tentatives");
-    const donne = req.headers["x-atelier-password"];
+    const donne = req.headers["x-common-password"] ?? req.headers["x-atelier-password"];
     const ok = typeof donne === "string" && timingSafeEqual(sha256(donne), attendu);
     if (!ok) {
       const cur = echecs.get(ip);
@@ -118,6 +120,7 @@ export function createApp({ store, password, now = () => Date.now() }) {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url, "http://local");
+      if (acces && url.pathname.startsWith("/api/acces/") && (await acces(req, res, url))) return;
       if (!url.pathname.startsWith("/api/")) throw new HttpError(404, "introuvable");
       await route(req, res, url);
     } catch (e) {

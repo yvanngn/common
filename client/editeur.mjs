@@ -53,7 +53,7 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
     const entrer = async () => {
       const v = boite.querySelector("#atPwd").value;
       try {
-        const r = await fetch(`${base}/auth`, { headers: { "X-Atelier-Password": v } });
+        const r = await fetch(`${base}/auth`, { headers: { "X-Common-Password": v } });
         if (!r.ok) return vueConnexion(true);
         mdp = v;
         vueListe();
@@ -120,10 +120,10 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
     try {
       const r =
         v === null
-          ? await fetch(url, { method: "DELETE", headers: { "X-Atelier-Password": mdp } })
+          ? await fetch(url, { method: "DELETE", headers: { "X-Common-Password": mdp } })
           : await fetch(url, {
               method: "PUT",
-              headers: { "Content-Type": "application/json", "X-Atelier-Password": mdp },
+              headers: { "Content-Type": "application/json", "X-Common-Password": mdp },
               body: JSON.stringify({ v }),
             });
       if (r.status === 401) {
