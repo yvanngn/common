@@ -272,9 +272,9 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
         <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="atNouv" ${nouveauxSeuls ? "checked" : ""}> Nouveaux seulement</label>
       </div>
       <p id="atMsg" style="margin:0;min-height:1.4em;color:#9fe2a8"></p>
-      <div id="commonEditeurCorps" style="display:grid;grid-template-columns:minmax(260px,2fr) 3fr;gap:12px;min-height:50vh">
-        <div style="display:grid;gap:8px;align-content:start;max-height:65vh;overflow:auto">${colonneGauche}</div>
-        <div style="border:1px solid #2a2433;border-radius:8px;padding:12px">${droite}</div>
+      <div id="commonEditeurCorps" style="display:grid;grid-template-columns:minmax(260px,2fr) 3fr;gap:12px;align-items:start">
+        <div style="display:grid;gap:8px;align-content:start;max-height:calc(100vh - 230px);min-height:200px;overflow:auto;padding-right:4px">${colonneGauche}</div>
+        <div style="border:1px solid #2a2433;border-radius:8px;padding:12px;position:sticky;top:0">${droite}</div>
       </div>`;
 
     boite.querySelector("#atX").onclick = fermer;
