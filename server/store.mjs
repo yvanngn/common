@@ -1,28 +1,41 @@
-// Stockage des textes : une table commune, une ligne par (jeu, clé).
+// Stockage des textes : une table commune, une ligne par (jeu, clé) modifiée ou validée.
 // Deux implémentations au même contrat :
-//   all(jeu) -> { clé: valeur }
-//   set(jeu, clé, valeur, auteur)   (valeur null = suppression)
+//   all(jeu)                       -> { clé: valeur }                 (modifications publiées, v non nul)
+//   etat(jeu)                      -> { clé: { v, statut, par, quand } }   (tout, pour l'éditeur)
+//   set(jeu, clé, { v, statut }, auteur)   (v null = pas de modification, seulement une validation)
+//   remove(jeu, clé)               -> retour au texte d'origine et à l'état « nouveau »
 //
-// Table PostgreSQL (créée par init()) :
-//   textes(jeu text, k text, v jsonb, par text, quand timestamptz, primary key (jeu, k))
+// statut : 'nouveau' (à valider) ou 'valide'. Une clé sans ligne est « nouveau ».
+//
+// Table PostgreSQL (créée et mise à jour par init()) :
+//   textes(jeu text, k text, v jsonb null, statut text, par text, quand timestamptz, primary key (jeu, k))
 
 export class MemoryStore {
   constructor() {
-    this.lignes = new Map(); // "jeu\u0000clé" -> { v, par, quand }
+    this.lignes = new Map(); // "jeu\u0000clé" -> { v, statut, par, quand }
   }
   async init() {}
   async all(jeu) {
     const out = {};
     for (const [cle, l] of this.lignes) {
       const [j, k] = cle.split("\u0000");
-      if (j === jeu) out[k] = l.v;
+      if (j === jeu && l.v !== null) out[k] = l.v;
     }
     return out;
   }
-  async set(jeu, k, v, par, quand = new Date()) {
-    const cle = `${jeu}\u0000${k}`;
-    if (v === null) this.lignes.delete(cle);
-    else this.lignes.set(cle, { v, par, quand });
+  async etat(jeu) {
+    const out = {};
+    for (const [cle, l] of this.lignes) {
+      const [j, k] = cle.split("\u0000");
+      if (j === jeu) out[k] = { v: l.v, statut: l.statut, par: l.par, quand: l.quand.toISOString() };
+    }
+    return out;
+  }
+  async set(jeu, k, { v, statut }, par, quand = new Date()) {
+    this.lignes.set(`${jeu}\u0000${k}`, { v, statut, par, quand });
+  }
+  async remove(jeu, k) {
+    this.lignes.delete(`${jeu}\u0000${k}`);
   }
 }
 
@@ -35,25 +48,35 @@ export class PgStore {
       create table if not exists textes (
         jeu text not null,
         k text not null,
-        v jsonb not null,
+        v jsonb,
+        statut text not null default 'nouveau',
         par text not null default '',
         quand timestamptz not null default now(),
         primary key (jeu, k)
       )`);
+    // Mises à jour pour les bases créées avant les statuts
+    await this.pool.query("alter table textes alter column v drop not null");
+    await this.pool.query("alter table textes add column if not exists statut text not null default 'nouveau'");
   }
   async all(jeu) {
-    const { rows } = await this.pool.query("select k, v from textes where jeu = $1", [jeu]);
+    const { rows } = await this.pool.query("select k, v from textes where jeu = $1 and v is not null", [jeu]);
     return Object.fromEntries(rows.map((r) => [r.k, r.v]));
   }
-  async set(jeu, k, v, par) {
-    if (v === null) {
-      await this.pool.query("delete from textes where jeu = $1 and k = $2", [jeu, k]);
-      return;
-    }
-    await this.pool.query(
-      `insert into textes (jeu, k, v, par, quand) values ($1, $2, $3, $4, now())
-       on conflict (jeu, k) do update set v = excluded.v, par = excluded.par, quand = now()`,
-      [jeu, k, JSON.stringify(v), par],
+  async etat(jeu) {
+    const { rows } = await this.pool.query(
+      "select k, v, statut, par, quand from textes where jeu = $1",
+      [jeu],
     );
+    return Object.fromEntries(rows.map((r) => [r.k, { v: r.v, statut: r.statut, par: r.par, quand: r.quand.toISOString() }]));
+  }
+  async set(jeu, k, { v, statut }, par) {
+    await this.pool.query(
+      `insert into textes (jeu, k, v, statut, par, quand) values ($1, $2, $3, $4, $5, now())
+       on conflict (jeu, k) do update set v = excluded.v, statut = excluded.statut, par = excluded.par, quand = now()`,
+      [jeu, k, v === null ? null : JSON.stringify(v), statut, par],
+    );
+  }
+  async remove(jeu, k) {
+    await this.pool.query("delete from textes where jeu = $1 and k = $2", [jeu, k]);
   }
 }
