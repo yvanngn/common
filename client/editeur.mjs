@@ -238,6 +238,8 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
       : e ? colonneTexte(e)
       : '<p style="color:#a79cad;margin:0">Choisissez un texte à gauche.</p>';
 
+    // 28/11 : on garde la position de défilement de la colonne de gauche (et de la boîte) : sinon ouvrir une salle remontait tout en haut.
+    const g0 = boite.querySelector("#atGauche"), haut = g0 ? g0.scrollTop : 0, hautBoite = boite.scrollTop;
     boite.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
         <b style="font-size:1.05rem">✏️ ${ECHAP(titre)}</b>
         <span style="font-size:.85rem;color:#a79cad">🆕 ${nbNouveaux} à valider · ✔ ${nbLignes - nbNouveaux} validées</span>
@@ -251,9 +253,10 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
       </div>
       <p id="atMsg" style="margin:0;min-height:1.4em;color:#9fe2a8"></p>
       <div id="commonEditeurCorps" style="display:grid;grid-template-columns:minmax(260px,2fr) 3fr;gap:12px;align-items:start">
-        <div style="display:grid;gap:8px;align-content:start;max-height:calc(100vh - 230px);min-height:200px;overflow:auto;padding-right:4px">${colonneGauche()}</div>
+        <div id="atGauche" style="display:grid;gap:8px;align-content:start;max-height:calc(100vh - 230px);min-height:200px;overflow:auto;padding-right:4px">${colonneGauche()}</div>
         <div style="border:1px solid #2a2433;border-radius:8px;padding:12px;position:sticky;top:0">${droite}</div>
       </div>`;
+    { const g1 = boite.querySelector("#atGauche"); if (g1) g1.scrollTop = haut; boite.scrollTop = hautBoite; }
     boite.querySelector("#atX").onclick = fermer;
     boite.querySelector("#atVueNouv").onclick = () => {
       vue = vue === "nouveaux" ? "textes" : "nouveaux";
