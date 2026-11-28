@@ -527,12 +527,14 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
 
   /** Valide des lignes (toutes les nouvelles si indices est null) : enregistre d'abord une saisie en cours. */
   async function valider(e, indices) {
+    // 28/11 : valider UNE ligne ne doit valider que cette ligne. On relève son texte avant d'enregistrer le brouillon
+    // (l'enregistrement peut retirer des lignes vides et décaler les index) ; avant, le brouillon faisait tout valider.
+    let ciblesChoisies = indices ? indices.map((i) => courante(e)[i]) : null;
     if (brouillon.has(e.cle)) {
       if ((await enregistrer(e)) === "erreur") return;
-      indices = null; // les lignes enregistrées ont pu changer d'index (lignes vides retirées)
     }
     const lignes = lignesDe(valeurDe(e));
-    const cibles = indices ? indices.map((i) => lignes[i]) : lignes;
+    const cibles = ciblesChoisies || lignes;
     const empreintes = cibles.filter((t) => !estVide(t) && !valides.has(hacher(t))).map(hacher);
     if (!empreintes.length) return msg("Rien à valider.");
     const ok = await action(async () => {
