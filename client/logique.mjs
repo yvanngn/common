@@ -12,6 +12,12 @@ export function hacher(texte) {
   return h.toString(36) + s.length.toString(36);
 }
 
+/**
+ * 28/11 : empreinte d'une validation PROPRE à un champ (clé + texte). Deux champs qui contiennent exactement le même texte
+ * ne se valident plus ensemble. Les anciennes validations (empreinte du texte seul, ci-dessus) restent valables partout.
+ */
+export const hacherCle = (cle, texte) => hacher(String(cle ?? "") + "\u0001" + String(texte ?? ""));
+
 /** Salle d'un texte : le premier segment de sa clé (« chambre.porte.examiner » -> « chambre »). */
 export function salleDe(cle) {
   const i = cle.indexOf(".");
@@ -22,20 +28,21 @@ export const lignesDe = (valeur) => (Array.isArray(valeur) ? valeur : [String(va
 export const estVide = (t) => String(t ?? "").trim() === "";
 
 /** Une ligne est nouvelle si elle est non vide et que son empreinte n'a jamais été validée. */
-export const estNouvelle = (texte, valides) => !estVide(texte) && !valides.has(hacher(texte));
+export const estValidee = (texte, valides, cle) => valides.has(hacher(texte)) || (cle != null && valides.has(hacherCle(cle, texte)));
+export const estNouvelle = (texte, valides, cle) => !estVide(texte) && !estValidee(texte, valides, cle);
 
-export function lignesNouvelles(valeur, valides) {
-  return lignesDe(valeur).filter((t) => estNouvelle(t, valides));
+export function lignesNouvelles(valeur, valides, cle) {
+  return lignesDe(valeur).filter((t) => estNouvelle(t, valides, cle));
 }
 
 /** « valide » seulement si toutes les lignes non vides sont validées ; sinon « nouveau ». */
-export function statutChamp(valeur, valides) {
-  return lignesNouvelles(valeur, valides).length > 0 ? "nouveau" : "valide";
+export function statutChamp(valeur, valides, cle) {
+  return lignesNouvelles(valeur, valides, cle).length > 0 ? "nouveau" : "valide";
 }
 
 /** Filtres au niveau du champ (pas de la ligne : l'enregistrement se fait par index de ligne). */
-export function champVisible(valeur, valides, { cacherValides = true, nouveauxSeuls = false } = {}) {
-  const nouveau = lignesNouvelles(valeur, valides).length > 0;
+export function champVisible(valeur, valides, { cacherValides = true, nouveauxSeuls = false, cle } = {}) {
+  const nouveau = lignesNouvelles(valeur, valides, cle).length > 0;
   if (cacherValides && !nouveau) return false;
   if (nouveauxSeuls && !nouveau) return false;
   return true;
@@ -61,7 +68,7 @@ export function resume(registre, valeurDe, valides, seuil = 0) {
     const lignes = lignesDe(valeurDe(e)).filter((t) => !estVide(t));
     const cat = e.categorie || "autre";
     s.total += lignes.length;
-    s.nouveaux += lignesNouvelles(valeurDe(e), valides).length;
+    s.nouveaux += lignesNouvelles(valeurDe(e), valides, e.cle).length;
     s.categories[cat] = (s.categories[cat] || 0) + lignes.length;
   }
   return [...salles.values()].map((s) => ({ ...s, faible: seuil > 0 && s.total < seuil }));

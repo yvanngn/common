@@ -14,6 +14,12 @@ function hacher(texte) {
   return h.toString(36) + s.length.toString(36);
 }
 
+/**
+ * 28/11 : empreinte d'une validation PROPRE à un champ (clé + texte). Deux champs qui contiennent exactement le même texte
+ * ne se valident plus ensemble. Les anciennes validations (empreinte du texte seul, ci-dessus) restent valables partout.
+ */
+const hacherCle = (cle, texte) => hacher(String(cle ?? "") + "\u0001" + String(texte ?? ""));
+
 /** Salle d'un texte : le premier segment de sa clé (« chambre.porte.examiner » -> « chambre »). */
 function salleDe(cle) {
   const i = cle.indexOf(".");
@@ -24,20 +30,21 @@ const lignesDe = (valeur) => (Array.isArray(valeur) ? valeur : [String(valeur ??
 const estVide = (t) => String(t ?? "").trim() === "";
 
 /** Une ligne est nouvelle si elle est non vide et que son empreinte n'a jamais été validée. */
-const estNouvelle = (texte, valides) => !estVide(texte) && !valides.has(hacher(texte));
+const estValidee = (texte, valides, cle) => valides.has(hacher(texte)) || (cle != null && valides.has(hacherCle(cle, texte)));
+const estNouvelle = (texte, valides, cle) => !estVide(texte) && !estValidee(texte, valides, cle);
 
-function lignesNouvelles(valeur, valides) {
-  return lignesDe(valeur).filter((t) => estNouvelle(t, valides));
+function lignesNouvelles(valeur, valides, cle) {
+  return lignesDe(valeur).filter((t) => estNouvelle(t, valides, cle));
 }
 
 /** « valide » seulement si toutes les lignes non vides sont validées ; sinon « nouveau ». */
-function statutChamp(valeur, valides) {
-  return lignesNouvelles(valeur, valides).length > 0 ? "nouveau" : "valide";
+function statutChamp(valeur, valides, cle) {
+  return lignesNouvelles(valeur, valides, cle).length > 0 ? "nouveau" : "valide";
 }
 
 /** Filtres au niveau du champ (pas de la ligne : l'enregistrement se fait par index de ligne). */
-function champVisible(valeur, valides, { cacherValides = true, nouveauxSeuls = false } = {}) {
-  const nouveau = lignesNouvelles(valeur, valides).length > 0;
+function champVisible(valeur, valides, { cacherValides = true, nouveauxSeuls = false, cle } = {}) {
+  const nouveau = lignesNouvelles(valeur, valides, cle).length > 0;
   if (cacherValides && !nouveau) return false;
   if (nouveauxSeuls && !nouveau) return false;
   return true;
@@ -63,7 +70,7 @@ function resume(registre, valeurDe, valides, seuil = 0) {
     const lignes = lignesDe(valeurDe(e)).filter((t) => !estVide(t));
     const cat = e.categorie || "autre";
     s.total += lignes.length;
-    s.nouveaux += lignesNouvelles(valeurDe(e), valides).length;
+    s.nouveaux += lignesNouvelles(valeurDe(e), valides, e.cle).length;
     s.categories[cat] = (s.categories[cat] || 0) + lignes.length;
   }
   return [...salles.values()].map((s) => ({ ...s, faible: seuil > 0 && s.total < seuil }));
@@ -236,7 +243,7 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
   const envoiDe = (e, lignes) => (estListe(e) ? lignes.map((t) => t.trim()).filter(Boolean) : String(lignes[0] ?? "").trim());
   const versTexte = (v) => (Array.isArray(v) ? v.join("\n") : String(v ?? ""));
   const memeTexte = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const nouveauxDe = (e) => lignesNouvelles(valeurDe(e), valides).length;
+  const nouveauxDe = (e) => lignesNouvelles(valeurDe(e), valides, e.cle).length;
 
   function msg(t, ok = false) {
     const el = boite.querySelector("#atMsg");
@@ -324,6 +331,7 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
 
   const visibleGauche = (e) =>
     champVisible(valeurDe(e), valides, {
+      cle: e.cle,
       cacherValides: vue === "nouveaux" ? false : cacherValides,
       nouveauxSeuls: vue === "nouveaux" || nouveauxSeuls,
     });
@@ -359,7 +367,7 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
   function colonneTexte(e) {
     const lignes = courante(e);
     const liste = estListe(e);
-    const nouv = lignes.map((t) => estNouvelle(t, valides));
+    const nouv = lignes.map((t) => estNouvelle(t, valides, e.cle));
     const nb = nouv.filter(Boolean).length;
     const enAttente = brouillon.has(e.cle);
     const ligneHtml = (t, i) => `<div style="display:grid;grid-template-columns:auto 1fr auto auto;gap:6px;align-items:start">
@@ -535,7 +543,8 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
     }
     const lignes = lignesDe(valeurDe(e));
     const cibles = ciblesChoisies || lignes;
-    const empreintes = cibles.filter((t) => !estVide(t) && !valides.has(hacher(t))).map(hacher);
+    // 28/11 : validation propre au champ (clé + texte), pour ne pas valider les champs qui ont le même texte.
+    const empreintes = cibles.filter((t) => estNouvelle(t, valides, e.cle)).map((t) => hacherCle(e.cle, t));
     if (!empreintes.length) return msg("Rien à valider.");
     const ok = await action(async () => {
       await api("PUT", `/valides/${encodeURIComponent(jeu)}`, { ajouter: [...new Set(empreintes)] });

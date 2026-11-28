@@ -14,7 +14,7 @@
 // Un texte est validé par son empreinte (logique.mjs) : une réplique relue une fois ne redemande pas de validation.
 // Pas de dépendance, styles en ligne : le menu du jeu n'a pas besoin de CSS supplémentaire.
 
-import { hacher, salleDe, filtrer, lignesDe, estVide, estNouvelle, lignesNouvelles, champVisible, resume } from "./logique.mjs";
+import { hacher, hacherCle, salleDe, filtrer, lignesDe, estVide, estNouvelle, lignesNouvelles, champVisible, resume } from "./logique.mjs";
 
 const ECHAP = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -73,7 +73,7 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
   const envoiDe = (e, lignes) => (estListe(e) ? lignes.map((t) => t.trim()).filter(Boolean) : String(lignes[0] ?? "").trim());
   const versTexte = (v) => (Array.isArray(v) ? v.join("\n") : String(v ?? ""));
   const memeTexte = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const nouveauxDe = (e) => lignesNouvelles(valeurDe(e), valides).length;
+  const nouveauxDe = (e) => lignesNouvelles(valeurDe(e), valides, e.cle).length;
 
   function msg(t, ok = false) {
     const el = boite.querySelector("#atMsg");
@@ -161,6 +161,7 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
 
   const visibleGauche = (e) =>
     champVisible(valeurDe(e), valides, {
+      cle: e.cle,
       cacherValides: vue === "nouveaux" ? false : cacherValides,
       nouveauxSeuls: vue === "nouveaux" || nouveauxSeuls,
     });
@@ -196,7 +197,7 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
   function colonneTexte(e) {
     const lignes = courante(e);
     const liste = estListe(e);
-    const nouv = lignes.map((t) => estNouvelle(t, valides));
+    const nouv = lignes.map((t) => estNouvelle(t, valides, e.cle));
     const nb = nouv.filter(Boolean).length;
     const enAttente = brouillon.has(e.cle);
     const ligneHtml = (t, i) => `<div style="display:grid;grid-template-columns:auto 1fr auto auto;gap:6px;align-items:start">
@@ -372,7 +373,8 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
     }
     const lignes = lignesDe(valeurDe(e));
     const cibles = ciblesChoisies || lignes;
-    const empreintes = cibles.filter((t) => !estVide(t) && !valides.has(hacher(t))).map(hacher);
+    // 28/11 : validation propre au champ (clé + texte), pour ne pas valider les champs qui ont le même texte.
+    const empreintes = cibles.filter((t) => estNouvelle(t, valides, e.cle)).map((t) => hacherCle(e.cle, t));
     if (!empreintes.length) return msg("Rien à valider.");
     const ok = await action(async () => {
       await api("PUT", `/valides/${encodeURIComponent(jeu)}`, { ajouter: [...new Set(empreintes)] });

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hacher, salleDe, filtrer, estNouvelle, lignesNouvelles, statutChamp, champVisible, resume } from "../logique.mjs";
+import { hacher, hacherCle, salleDe, filtrer, estNouvelle, lignesNouvelles, statutChamp, champVisible, resume } from "../logique.mjs";
 
 const v = new Set([hacher("Déjà relu."), hacher("Autre relu.")]);
 
@@ -59,4 +59,12 @@ test("résumé par salle : lignes, à valider, catégories et seuil", () => {
   assert.equal(chat.faible, false);
   assert.equal(r.find((s) => s.nom === "bio").faible, true);
   assert.equal(resume(reg, valeurDe, v).every((s) => s.faible === false), true);
+});
+
+test("28/11 : une validation est propre à son champ ; les anciennes (texte seul) valent partout", () => {
+  const vv = new Set([hacherCle("a.x", "Salut.")]);
+  assert.equal(estNouvelle("Salut.", vv, "a.x"), false);
+  assert.equal(estNouvelle("Salut.", vv, "b.y"), true, "même texte, autre champ : toujours à valider");
+  assert.equal(estNouvelle("Salut.", new Set([hacher("Salut.")]), "b.y"), false, "ancienne validation : valable partout");
+  assert.equal(lignesNouvelles(["Salut.", "Autre."], vv, "a.x").length, 1);
 });
