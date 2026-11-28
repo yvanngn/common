@@ -233,7 +233,7 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
     const colonneGauche = [...groupes.entries()]
       .map(([s, items]) => {
         const aff = items.filter(visible);
-        const ouverte = salles.get(s) !== false;
+        const ouverte = recherche.trim() !== "" || salles.get(s) === true; // repliées par défaut ; ouvertes pendant une recherche
         return `<div style="border:1px solid #2a2433;border-radius:8px;overflow:hidden">
           <button data-salle="${ECHAP(s)}" style="${BTN2};border:0;border-radius:0;width:100%;text-align:left;display:flex;justify-content:space-between">
             <span>${ouverte ? "▾" : "▸"} ${ECHAP(s)}</span><span style="color:#a79cad">${aff.length}/${items.length}</span></button>
@@ -294,7 +294,7 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
     boite.querySelectorAll("[data-salle]").forEach((b) => {
       b.onclick = () => {
         const s = b.dataset.salle;
-        salles.set(s, salles.get(s) === false);
+        salles.set(s, salles.get(s) !== true);
         vueEditeur();
       };
     });
