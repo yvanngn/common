@@ -1,0 +1,45 @@
+name: Déploiement de l'atelier de textes
+
+# À chaque push sur main : tests, puis copie de l'API sur le VPS et redémarrage du service « atelier ».
+# Secrets à créer dans ce dépôt : VPS_HOST (203.0.113.10) et VPS_SSH_KEY (clé de déploiement).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploiement-atelier
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+
+  deploy:
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copie sur le VPS et redémarrage
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          [ -n "$HOST" ] || { echo "::error::Secret VPS_HOST vide ou absent"; exit 1; }
+          [ -n "$KEY" ] || { echo "::error::Secret VPS_SSH_KEY vide ou absent"; exit 1; }
+          install -m 600 /dev/null ~/deploy_key && printf '%s\n' "$KEY" | tr -d '\r' > ~/deploy_key
+          ssh-keygen -y -f ~/deploy_key > /dev/null || { echo "::error::VPS_SSH_KEY n'est pas une clé privée valide"; exit 1; }
+          mkdir -p ~/.ssh && ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/deploy_key -o BatchMode=yes deploy@"$HOST" true || { echo "::error::Connexion SSH refusée pour deploy@$HOST"; exit 1; }
+          rsync -az --delete -e "ssh -i ~/deploy_key" server client package.json package-lock.json deploy@"$HOST":/srv/atelier-server/
+          ssh -i ~/deploy_key deploy@"$HOST" "cd /srv/atelier-server && npm ci --omit=dev --no-audit --no-fund && sudo /usr/bin/systemctl restart atelier && sleep 2 && systemctl is-active atelier"
