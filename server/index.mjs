@@ -5,6 +5,8 @@
 //   PUT    /api/textes/:jeu/:clé         -> 200 (auth)       corps JSON { "v": "texte", "valide": bool }  (v peut être une liste ;
 //                                                             v null seulement avec valide: true)
 //   DELETE /api/textes/:jeu/:clé         -> 200 (auth)       retour à la valeur d'origine du build
+//   GET    /api/valides/:jeu             -> [empreinte, ...]   (public : les textes relus, voir client/logique.mjs)
+//   PUT    /api/valides/:jeu             -> 200 (auth)       corps { "ajouter": [...], "retirer": [...] } (empreintes)
 //   GET    /api/auth                     -> 200 si le mot de passe est bon (auth)
 //   /api/acces/<jeu>/(login|check|logout)  accès par mot de passe aux jeux protégés (voir acces.mjs)
 //
@@ -14,10 +16,13 @@
 
 import { createServer } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { hacher } from "./hash.mjs";
 
 const JEU_RE = /^[a-z0-9-]{1,40}$/;
 const CLE_RE = /^[A-Za-z0-9_.\-]{1,200}$/;
-const MAX_CORPS = 64 * 1024;
+const MAX_CORPS = 1024 * 1024;   // les listes d'empreintes (validations par ligne) peuvent être longues
+const MAX_EMPREINTES = 20000;
+const EMPREINTE_RE = /^[a-z0-9]{1,24}$/;
 const MAX_ECHECS = 20;
 const FENETRE_MS = 15 * 60 * 1000;
 
@@ -43,6 +48,25 @@ export function validerValeur(v) {
 function json(res, status, data) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   res.end(JSON.stringify(data));
+}
+
+/** Corps JSON d'une requête (erreur 400 si ce n'est pas du JSON). */
+async function lireJson(req) {
+  try {
+    return JSON.parse(await lireCorps(req)) || {};
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(400, "JSON invalide");
+  }
+}
+
+/** Liste d'empreintes reçue du client : tableau de codes alphanumériques, absent = vide. */
+function listeEmpreintes(l) {
+  if (l === undefined) return [];
+  if (!Array.isArray(l) || l.length > MAX_EMPREINTES || !l.every((h) => typeof h === "string" && EMPREINTE_RE.test(h))) {
+    throw new HttpError(400, "empreintes invalides");
+  }
+  return [...new Set(l)];
 }
 
 function lireCorps(req) {
@@ -89,6 +113,23 @@ export function createApp({ store, password, acces = null, now = () => Date.now(
       verifier(req);
       return json(res, 200, { ok: true });
     }
+    const valides = url.pathname.match(/^\/api\/valides\/([^/]+)$/);
+    if (valides) {
+      const jeu = decodeURIComponent(valides[1]);
+      if (!JEU_RE.test(jeu)) throw new HttpError(404, "jeu inconnu");
+      if (req.method === "GET") return json(res, 200, await store.validesDe(jeu));
+      if (req.method === "PUT") {
+        const par = verifier(req);
+        const corps = await lireJson(req);
+        const ajouter = listeEmpreintes(corps.ajouter);
+        const retirer = listeEmpreintes(corps.retirer);
+        if (ajouter.length + retirer.length > MAX_EMPREINTES) throw new HttpError(400, "trop d'empreintes en une fois");
+        await store.validesAjouter(jeu, ajouter, par);
+        await store.validesRetirer(jeu, retirer);
+        return json(res, 200, { ok: true, ajoutees: ajouter.length, retirees: retirer.length });
+      }
+      throw new HttpError(405, "méthode non permise");
+    }
     const etat = url.pathname.match(/^\/api\/etat\/([^/]+)$/);
     if (etat && req.method === "GET") {
       const jeu = decodeURIComponent(etat[1]);
@@ -111,18 +152,13 @@ export function createApp({ store, password, acces = null, now = () => Date.now(
         await store.remove(jeu, cle);
         return json(res, 200, { ok: true });
       }
-      let corps;
-      try {
-        corps = JSON.parse(await lireCorps(req));
-      } catch (e) {
-        if (e instanceof HttpError) throw e;
-        throw new HttpError(400, "JSON invalide");
-      }
+      const corps = await lireJson(req);
       const valide = corps && corps.valide === true;
       // v null n'est accepté que pour valider un texte sans modification (il garde le texte d'origine)
       if (corps && corps.v === null && !valide) throw new HttpError(400, "valeur nulle : valider le texte ou le supprimer");
       const v = corps && corps.v === null ? null : validerValeur(corps && corps.v);
       await store.set(jeu, cle, { v, statut: valide ? "valide" : "nouveau" }, par);
+      if (valide && v !== null) await store.validesAjouter(jeu, [].concat(v).map(hacher), par);
       return json(res, 200, { ok: true, k: cle, statut: valide ? "valide" : "nouveau" });
     }
     throw new HttpError(405, "méthode non permise");

@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { creerTextes, valeurValide } from "../textes.mjs";
-import { valeurAffichee, estModifie, filtrer } from "../editeur.mjs";
+import { valeurAffichee, estModifie } from "../editeur.mjs";
+import { filtrer } from "../logique.mjs";
 
 test("TX renvoie le texte d'origine sans modification", () => {
   const tx = creerTextes("day-life");

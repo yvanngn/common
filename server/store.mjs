@@ -4,6 +4,8 @@
 //   etat(jeu)                      -> { clé: { v, statut, par, quand } }   (tout, pour l'éditeur)
 //   set(jeu, clé, { v, statut }, auteur)   (v null = pas de modification, seulement une validation)
 //   remove(jeu, clé)               -> retour au texte d'origine et à l'état « nouveau »
+//   validesDe(jeu)                 -> [empreinte, ...]   (textes relus une fois, par empreinte : voir hash.mjs)
+//   validesAjouter(jeu, [h], par)  /  validesRetirer(jeu, [h])
 //
 // statut : 'nouveau' (à valider) ou 'valide'. Une clé sans ligne est « nouveau ».
 //
@@ -13,6 +15,7 @@
 export class MemoryStore {
   constructor() {
     this.lignes = new Map(); // "jeu\u0000clé" -> { v, statut, par, quand }
+    this.valides = new Map(); // jeu -> Map(empreinte -> { par, quand })
   }
   async init() {}
   async all(jeu) {
@@ -37,6 +40,16 @@ export class MemoryStore {
   async remove(jeu, k) {
     this.lignes.delete(`${jeu}\u0000${k}`);
   }
+  async validesDe(jeu) {
+    return [...(this.valides.get(jeu) || new Map()).keys()];
+  }
+  async validesAjouter(jeu, hs, par, quand = new Date()) {
+    if (!this.valides.has(jeu)) this.valides.set(jeu, new Map());
+    for (const h of hs) this.valides.get(jeu).set(h, { par, quand });
+  }
+  async validesRetirer(jeu, hs) {
+    for (const h of hs) this.valides.get(jeu)?.delete(h);
+  }
 }
 
 export class PgStore {
@@ -44,6 +57,14 @@ export class PgStore {
     this.pool = pool;
   }
   async init() {
+    await this.pool.query(`
+      create table if not exists textes_valides (
+        jeu text not null,
+        h text not null,
+        par text not null default '',
+        quand timestamptz not null default now(),
+        primary key (jeu, h)
+      )`);
     await this.pool.query(`
       create table if not exists textes (
         jeu text not null,
@@ -78,5 +99,21 @@ export class PgStore {
   }
   async remove(jeu, k) {
     await this.pool.query("delete from textes where jeu = $1 and k = $2", [jeu, k]);
+  }
+  async validesDe(jeu) {
+    const { rows } = await this.pool.query("select h from textes_valides where jeu = $1", [jeu]);
+    return rows.map((r) => r.h);
+  }
+  async validesAjouter(jeu, hs, par) {
+    if (!hs.length) return;
+    await this.pool.query(
+      `insert into textes_valides (jeu, h, par, quand) select $1, h, $3, now() from unnest($2::text[]) as h
+       on conflict (jeu, h) do nothing`,
+      [jeu, hs, par],
+    );
+  }
+  async validesRetirer(jeu, hs) {
+    if (!hs.length) return;
+    await this.pool.query("delete from textes_valides where jeu = $1 and h = any($2::text[])", [jeu, hs]);
   }
 }
