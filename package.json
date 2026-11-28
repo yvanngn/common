@@ -1,0 +1,15 @@
+{
+  "name": "atelier-textes",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Atelier de textes des jeux zedtk.com : API de modification des textes (PostgreSQL) et module client",
+  "type": "module",
+  "scripts": {
+    "start": "node server/main.mjs",
+    "test": "node --test server/test/*.test.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.13.0"
+  },
+  "engines": { "node": ">=20" }
+}

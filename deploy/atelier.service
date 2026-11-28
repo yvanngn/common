@@ -1,0 +1,18 @@
+[Unit]
+Description=Atelier de textes des jeux zedtk.com (API)
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=deploy
+WorkingDirectory=/srv/atelier-server
+Environment=PORT=3200
+# DATABASE_URL et ATELIER_PASSWORD sont lus dans ce fichier (créé par setup-server.sh, droits 600)
+EnvironmentFile=/etc/atelier.env
+ExecStart=/usr/bin/node /srv/atelier-server/server/main.mjs
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
