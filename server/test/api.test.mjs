@@ -88,3 +88,30 @@ test("validerValeur : cas de base", () => {
   assert.deepEqual(validerValeur(["a"]), ["a"]);
   assert.throws(() => validerValeur(null));
 });
+
+test("statuts : nouveau par défaut, validation sans modification, publication seulement des modifs", async (t) => {
+  const s = await start();
+  t.after(s.close);
+  assert.equal((await put(s.base, "/api/textes/day-life/chambre.porte", { v: "Ouverte." })).status, 200);
+  assert.equal((await put(s.base, "/api/textes/day-life/chambre.lit", { v: null, valide: true })).status, 200);
+  assert.equal((await put(s.base, "/api/textes/day-life/chambre.table", { v: null })).status, 400);
+  const etat = await (await fetch(`${s.base}/api/etat/day-life`)).json();
+  assert.equal(etat["chambre.porte"].statut, "nouveau");
+  assert.equal(etat["chambre.lit"].statut, "valide");
+  assert.equal(etat["chambre.lit"].v, null);
+  assert.deepEqual(await (await fetch(`${s.base}/api/textes/day-life`)).json(), { "chambre.porte": "Ouverte." });
+});
+
+test("valider une modification la marque validée ; supprimer revient au texte d'origine et à « nouveau »", async (t) => {
+  const s = await start();
+  t.after(s.close);
+  await put(s.base, "/api/textes/day-life/chambre.porte", { v: "Ouverte." });
+  await put(s.base, "/api/textes/day-life/chambre.porte", { v: "Ouverte !", valide: true });
+  let etat = await (await fetch(`${s.base}/api/etat/day-life`)).json();
+  assert.equal(etat["chambre.porte"].statut, "valide");
+  assert.equal(etat["chambre.porte"].v, "Ouverte !");
+  assert.equal((await fetch(`${s.base}/api/textes/day-life/chambre.porte`, { method: "DELETE", headers: { "X-Common-Password": MDP } })).status, 200);
+  etat = await (await fetch(`${s.base}/api/etat/day-life`)).json();
+  assert.equal(etat["chambre.porte"], undefined);
+  assert.deepEqual(await (await fetch(`${s.base}/api/textes/day-life`)).json(), {});
+});

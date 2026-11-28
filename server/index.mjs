@@ -1,7 +1,9 @@
 // Common : services communs aux jeux de zedtk.com (textes éditables, accès par mot de passe).
 //
 //   GET    /api/textes/:jeu              -> { clé: valeur }   (public : les jeux lisent leurs modifications)
-//   PUT    /api/textes/:jeu/:clé         -> 200 (auth)       corps JSON { "v": "texte" } ou { "v": ["…", "…"] }
+//   GET    /api/etat/:jeu                -> { clé: { v, statut, par, quand } }   (public : pour l'éditeur)
+//   PUT    /api/textes/:jeu/:clé         -> 200 (auth)       corps JSON { "v": "texte", "valide": bool }  (v peut être une liste ;
+//                                                             v null seulement avec valide: true)
 //   DELETE /api/textes/:jeu/:clé         -> 200 (auth)       retour à la valeur d'origine du build
 //   GET    /api/auth                     -> 200 si le mot de passe est bon (auth)
 //   /api/acces/<jeu>/(login|check|logout)  accès par mot de passe aux jeux protégés (voir acces.mjs)
@@ -83,11 +85,17 @@ export function createApp({ store, password, acces = null, now = () => Date.now(
   }
 
   async function route(req, res, url) {
-    const m = url.pathname.match(/^\/api\/textes\/([^/]+)(?:\/([^/]+))?$/);
     if (url.pathname === "/api/auth" && req.method === "GET") {
       verifier(req);
       return json(res, 200, { ok: true });
     }
+    const etat = url.pathname.match(/^\/api\/etat\/([^/]+)$/);
+    if (etat && req.method === "GET") {
+      const jeu = decodeURIComponent(etat[1]);
+      if (!JEU_RE.test(jeu)) throw new HttpError(404, "jeu inconnu");
+      return json(res, 200, await store.etat(jeu));
+    }
+    const m = url.pathname.match(/^\/api\/textes\/([^/]+)(?:\/([^/]+))?$/);
     if (!m) throw new HttpError(404, "introuvable");
     const jeu = decodeURIComponent(m[1]);
     const cle = m[2] === undefined ? undefined : decodeURIComponent(m[2]);
@@ -100,7 +108,7 @@ export function createApp({ store, password, acces = null, now = () => Date.now(
     if (cle !== undefined && (req.method === "PUT" || req.method === "DELETE")) {
       const par = verifier(req);
       if (req.method === "DELETE") {
-        await store.set(jeu, cle, null, par);
+        await store.remove(jeu, cle);
         return json(res, 200, { ok: true });
       }
       let corps;
@@ -110,9 +118,12 @@ export function createApp({ store, password, acces = null, now = () => Date.now(
         if (e instanceof HttpError) throw e;
         throw new HttpError(400, "JSON invalide");
       }
-      const v = validerValeur(corps && corps.v);
-      await store.set(jeu, cle, v, par);
-      return json(res, 200, { ok: true, k: cle });
+      const valide = corps && corps.valide === true;
+      // v null n'est accepté que pour valider un texte sans modification (il garde le texte d'origine)
+      if (corps && corps.v === null && !valide) throw new HttpError(400, "valeur nulle : valider le texte ou le supprimer");
+      const v = corps && corps.v === null ? null : validerValeur(corps && corps.v);
+      await store.set(jeu, cle, { v, statut: valide ? "valide" : "nouveau" }, par);
+      return json(res, 200, { ok: true, k: cle, statut: valide ? "valide" : "nouveau" });
     }
     throw new HttpError(405, "méthode non permise");
   }
