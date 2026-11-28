@@ -62,7 +62,7 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
       }
     };
     boite.querySelector("#atOk").onclick = entrer;
-    boite.querySelector("#atPwd").onkeydown = (e) => e.key === "Enter" && entrer();
+    boite.querySelector("#atPwd").onkeydown = (e) => { if (e.key === "Enter") entrer(); };
     boite.querySelector("#atX").onclick = fermer;
     boite.querySelector("#atPwd").focus();
   }
