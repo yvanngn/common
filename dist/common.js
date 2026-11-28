@@ -1,5 +1,75 @@
 /* Common (généré par tools/build.mjs depuis common/client). Ne pas éditer. */
 window.COMMON = (() => {
+// Logique pure de l'éditeur (sans DOM ni réseau) : empreintes des textes, statut par ligne, filtres au niveau du champ,
+// résumé par salle. Testée seule (client/test/logique.test.mjs).
+//
+// Une ligne est « validée » quand son empreinte est dans l'ensemble `valides` (texte relu une fois, quel que soit le
+// champ où il se trouve). Un champ est « nouveau » tant qu'une de ses lignes ne l'est pas.
+
+/** Empreinte courte d'un texte. Même formule que farmwest (src/core/hash.js) : les validations déjà saisies restent valables. */
+function hacher(texte) {
+  let h = 5381;
+  const s = String(texte ?? "").normalize("NFC").trim();
+  for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) >>> 0;
+  return h.toString(36) + s.length.toString(36);
+}
+
+/** Salle d'un texte : le premier segment de sa clé (« chambre.porte.examiner » -> « chambre »). */
+function salleDe(cle) {
+  const i = cle.indexOf(".");
+  return i > 0 ? cle.slice(0, i) : "autres";
+}
+
+const lignesDe = (valeur) => (Array.isArray(valeur) ? valeur : [String(valeur ?? "")]);
+const estVide = (t) => String(t ?? "").trim() === "";
+
+/** Une ligne est nouvelle si elle est non vide et que son empreinte n'a jamais été validée. */
+const estNouvelle = (texte, valides) => !estVide(texte) && !valides.has(hacher(texte));
+
+function lignesNouvelles(valeur, valides) {
+  return lignesDe(valeur).filter((t) => estNouvelle(t, valides));
+}
+
+/** « valide » seulement si toutes les lignes non vides sont validées ; sinon « nouveau ». */
+function statutChamp(valeur, valides) {
+  return lignesNouvelles(valeur, valides).length > 0 ? "nouveau" : "valide";
+}
+
+/** Filtres au niveau du champ (pas de la ligne : l'enregistrement se fait par index de ligne). */
+function champVisible(valeur, valides, { cacherValides = true, nouveauxSeuls = false } = {}) {
+  const nouveau = lignesNouvelles(valeur, valides).length > 0;
+  if (cacherValides && !nouveau) return false;
+  if (nouveauxSeuls && !nouveau) return false;
+  return true;
+}
+
+/** Filtre le registre par mot (clé ou texte d'origine, insensible à la casse). */
+function filtrer(registre, recherche) {
+  const r = String(recherche || "").trim().toLowerCase();
+  if (!r) return registre;
+  return registre.filter((e) => e.cle.toLowerCase().includes(r) || lignesDe(e.defaut).join(" ").toLowerCase().includes(r));
+}
+
+/**
+ * Résumé par salle : nombre de lignes, de lignes à valider, et répartition par catégorie (champ `categorie` du registre).
+ * `seuil` > 0 : les salles avec moins de lignes que ça sont signalées « faibles ».
+ */
+function resume(registre, valeurDe, valides, seuil = 0) {
+  const salles = new Map();
+  for (const e of registre) {
+    const nom = e.salle || salleDe(e.cle);
+    if (!salles.has(nom)) salles.set(nom, { nom, total: 0, nouveaux: 0, categories: {} });
+    const s = salles.get(nom);
+    const lignes = lignesDe(valeurDe(e)).filter((t) => !estVide(t));
+    const cat = e.categorie || "autre";
+    s.total += lignes.length;
+    s.nouveaux += lignesNouvelles(valeurDe(e), valides).length;
+    s.categories[cat] = (s.categories[cat] || 0) + lignes.length;
+  }
+  return [...salles.values()].map((s) => ({ ...s, faible: seuil > 0 && s.total < seuil }));
+}
+
+
 // Côté jeu : charge les modifications des textes et les applique aux données du jeu.
 // Le build embarque les textes d'origine ; au démarrage, le jeu demande les modifications.
 // Sans réseau (ou si l'API ne répond pas), le jeu garde ses textes d'origine : rien ne casse.
@@ -94,16 +164,20 @@ function creerTextes(jeu, base = "/atelier/api") {
 
 // Éditeur des textes du jeu, ouvert depuis le menu. Protégé par le mot de passe de l'éditeur (vérifié par l'API).
 //
-//   ouvrirEditeur({ jeu, registre, modifs, appliquer, base, titre })
-//     registre : [{ cle, defaut }] (généré au build depuis les appels TX)
+//   ouvrirEditeur({ jeu, registre, modifs, appliquer, base, titre, seuil })
+//     registre : [{ cle, defaut, salle?, categorie? }] (défaut : chaîne ou liste de chaînes ; généré au build pour les jeux
+//                à appels TX, ou construit par le jeu à partir de ses données : voir farmwest)
 //     modifs   : objet des modifications publiées (mis à jour après chaque action)
 //     appliquer(cle, valeur|null) : met le texte à jour dans le jeu sans recharger la page
+//     seuil    : (facultatif) salles qui ont moins de lignes que ça sont signalées dans le résumé
 //
-// Mise en page : à gauche les textes regroupés par salle (premier segment de la clé), à droite le texte
-// sélectionné : modifier, enregistrer, valider, supprimer la modification.
-// Statuts : « nouveau » (à valider) et « valide ». Une clé sans ligne en base est « nouveau ».
-// Filtres : « cacher les validés » (activé par défaut) et « nouveaux seulement ».
+// Mise en page : à gauche les textes regroupés par salle, à droite le texte sélectionné : une ligne par réplique,
+// avec son statut (🆕 à valider, ✔ validé), la validation ligne par ligne (✅) ou en bloc, la suppression de ligne,
+// l'enregistrement et le retour au texte d'origine. Vues : « 🆕 À valider » (seulement les textes non relus) et
+// « 📊 Résumé » (lignes par salle). Filtres : « Cacher les validés » (activé par défaut) et « Nouveaux seulement ».
+// Un texte est validé par son empreinte (logique.mjs) : une réplique relue une fois ne redemande pas de validation.
 // Pas de dépendance, styles en ligne : le menu du jeu n'a pas besoin de CSS supplémentaire.
+
 
 const ECHAP = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -114,19 +188,6 @@ function valeurAffichee(cle, defaut, modifs) {
 
 function estModifie(cle, modifs) {
   return Object.prototype.hasOwnProperty.call(modifs, cle);
-}
-
-/** Salle d'un texte : le premier segment de sa clé (« chambre.porte.examiner » -> « chambre »). */
-function salleDe(cle) {
-  const i = cle.indexOf(".");
-  return i > 0 ? cle.slice(0, i) : "autres";
-}
-
-/** Filtre le registre par mot (insensible à la casse, sur la clé et le texte). */
-function filtrer(registre, recherche) {
-  const r = String(recherche || "").trim().toLowerCase();
-  if (!r) return registre;
-  return registre.filter((e) => e.cle.toLowerCase().includes(r) || String(e.defaut).toLowerCase().includes(r));
 }
 
 const BTN = "font:inherit;font-weight:600;padding:7px 12px;border:0;border-radius:6px;background:#f5b841;color:#1a1410;cursor:pointer";
@@ -142,7 +203,7 @@ function ajouterStyle() {
   document.head.appendChild(st);
 }
 
-function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api", titre = "Textes du jeu" }) {
+function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api", titre = "Textes du jeu", seuil = 0 }) {
   ajouterStyle();
   const ov = document.createElement("div");
   ov.id = "atelierEditeur";
@@ -153,37 +214,29 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
   document.body.appendChild(ov);
 
   let mdp = "";
-  let etat = {};
+  let etat = {};            // clé -> { v, statut, par, quand } (modifications publiées)
+  let valides = new Set();  // empreintes des textes relus
   let sel = null;
+  let vue = "textes";       // « textes » | « nouveaux » (À valider) | « resume »
   let cacherValides = true;
   let nouveauxSeuls = false;
   let recherche = "";
   const salles = new Map(); // salle -> ouverte ?
-  const fermer = () => ov.remove();
+  const brouillon = new Map(); // clé -> lignes saisies et pas encore enregistrées
+  const entree = (cle) => registre.find((x) => x.cle === cle);
+  const fermer = () => {
+    if (brouillon.size && !confirm("Des textes ne sont pas enregistrés. Fermer quand même ?")) return;
+    ov.remove();
+  };
 
-  const statutDe = (cle) => (etat[cle] && etat[cle].statut) || "nouveau";
   const modifDe = (cle) => Boolean(etat[cle] && etat[cle].v !== null && etat[cle].v !== undefined);
   const valeurDe = (e) => (modifDe(e.cle) ? etat[e.cle].v : e.defaut);
+  const estListe = (e) => Array.isArray(e.defaut);
+  const courante = (e) => (brouillon.has(e.cle) ? brouillon.get(e.cle).slice() : lignesDe(valeurDe(e)).slice());
+  const envoiDe = (e, lignes) => (estListe(e) ? lignes.map((t) => t.trim()).filter(Boolean) : String(lignes[0] ?? "").trim());
   const versTexte = (v) => (Array.isArray(v) ? v.join("\n") : String(v ?? ""));
-  const depuisTexte = (brut, defaut) => (Array.isArray(defaut) ? brut.split("\n").map((l) => l.trim()).filter(Boolean) : brut.trim());
   const memeTexte = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-
-  function visible(e) {
-    if (cacherValides && statutDe(e.cle) === "valide") return false;
-    if (nouveauxSeuls && statutDe(e.cle) !== "nouveau") return false;
-    return true;
-  }
-
-  async function chargerEtat() {
-    const r = await fetch(`${base}/etat/${encodeURIComponent(jeu)}`, { cache: "no-store" });
-    etat = r.ok ? await r.json() : {};
-  }
-
-  function appliqueLocal(cle) {
-    if (modifDe(cle)) modifs[cle] = etat[cle].v;
-    else delete modifs[cle];
-    appliquer(cle, modifDe(cle) ? etat[cle].v : null);
-  }
+  const nouveauxDe = (e) => lignesNouvelles(valeurDe(e), valides).length;
 
   function msg(t, ok = false) {
     const el = boite.querySelector("#atMsg");
@@ -191,6 +244,56 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
       el.textContent = t;
       el.style.color = ok ? "#9fe2a8" : "#ff9a8a";
     }
+  }
+
+  /** Appel à l'API ; une erreur de mot de passe renvoie à l'écran de connexion. */
+  async function api(methode, chemin, corps) {
+    let r;
+    try {
+      r = await fetch(base + chemin, {
+        method: methode,
+        cache: "no-store",
+        headers: corps ? { "Content-Type": "application/json", "X-Common-Password": mdp } : { "X-Common-Password": mdp },
+        body: corps ? JSON.stringify(corps) : undefined,
+      });
+    } catch {
+      throw Object.assign(new Error("Serveur injoignable."), { serveur: true });
+    }
+    if (r.status === 401) {
+      mdp = "";
+      vueConnexion(true);
+      throw Object.assign(new Error("connexion"), { connexion: true });
+    }
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      throw new Error(d.error || `Échec (${r.status})`);
+    }
+    return r.status === 200 ? r.json().catch(() => ({})) : {};
+  }
+
+  /** Lance une action et affiche son résultat ; les erreurs de connexion sont déjà gérées par api(). */
+  async function action(fn) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (!err.connexion) msg(err.message);
+      return undefined;
+    }
+  }
+
+  async function chargerEtat() {
+    const [r1, r2] = await Promise.all([
+      fetch(`${base}/etat/${encodeURIComponent(jeu)}`, { cache: "no-store" }),
+      fetch(`${base}/valides/${encodeURIComponent(jeu)}`, { cache: "no-store" }),
+    ]);
+    etat = r1.ok ? await r1.json() : {};
+    valides = new Set(r2.ok ? await r2.json() : []);
+  }
+
+  function appliqueLocal(cle) {
+    if (modifDe(cle)) modifs[cle] = etat[cle].v;
+    else delete modifs[cle];
+    appliquer(cle, modifDe(cle) ? etat[cle].v : null);
   }
 
   function vueConnexion(erreur) {
@@ -202,7 +305,7 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
     const entrer = async () => {
       const v = boite.querySelector("#atPwd").value;
       try {
-        const r = await fetch(`${base}/auth`, { headers: { "X-Common-Password": v } });
+        const r = await fetch(`${base}/auth`, { headers: { "X-Common-Password": v }, cache: "no-store" });
         if (!r.ok) return vueConnexion(true);
         mdp = v;
         await chargerEtat();
@@ -219,66 +322,112 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
     boite.querySelector("#atPwd").focus();
   }
 
-  function vueEditeur() {
-    const liste = filtrer(registre, recherche);
+  const visibleGauche = (e) =>
+    champVisible(valeurDe(e), valides, {
+      cacherValides: vue === "nouveaux" ? false : cacherValides,
+      nouveauxSeuls: vue === "nouveaux" || nouveauxSeuls,
+    });
+
+  function colonneGauche() {
     const groupes = new Map();
-    for (const e of liste) {
-      const s = salleDe(e.cle);
+    for (const e of filtrer(registre, recherche)) {
+      const s = e.salle || salleDe(e.cle);
       if (!groupes.has(s)) groupes.set(s, []);
       groupes.get(s).push(e);
     }
-    const nbNouveaux = registre.filter((e) => statutDe(e.cle) === "nouveau").length;
-    const nbValides = registre.length - nbNouveaux;
-
-    const colonneGauche = [...groupes.entries()]
+    return [...groupes.entries()]
       .map(([s, items]) => {
-        const aff = items.filter(visible);
-        const ouverte = recherche.trim() !== "" || salles.get(s) === true; // repliées par défaut ; ouvertes pendant une recherche
+        const aff = items.filter(visibleGauche);
+        if (!aff.length && (vue === "nouveaux" || nouveauxSeuls || cacherValides)) return "";
+        const ouverte = recherche.trim() !== "" || vue === "nouveaux" || salles.get(s) === true;
         return `<div style="border:1px solid #2a2433;border-radius:8px;overflow:hidden">
           <button data-salle="${ECHAP(s)}" style="${BTN2};border:0;border-radius:0;width:100%;text-align:left;display:flex;justify-content:space-between">
             <span>${ouverte ? "▾" : "▸"} ${ECHAP(s)}</span><span style="color:#a79cad">${aff.length}/${items.length}</span></button>
           ${ouverte ? aff.map((e) => {
-            const nouv = statutDe(e.cle) === "nouveau";
-            const cur = versTexte(valeurDe(e));
+            const nouv = nouveauxDe(e) > 0;
+            const cur = versTexte(brouillon.has(e.cle) ? brouillon.get(e.cle) : valeurDe(e));
             return `<button data-cle="${ECHAP(e.cle)}" style="display:grid;gap:2px;width:100%;text-align:left;border:0;border-top:1px solid #2a2433;padding:7px 9px;background:${e.cle === sel ? "#2a2433" : "transparent"};color:#f3ece1;cursor:pointer;font:inherit">
-              <span style="font-size:.75rem;color:#a79cad">${nouv ? "🆕 " : "✔ "}${ECHAP(e.cle)}${modifDe(e.cle) ? " · modifié" : ""}</span>
+              <span style="font-size:.75rem;color:#a79cad">${nouv ? "🆕 " : "✔ "}${ECHAP(e.cle)}${modifDe(e.cle) ? " · modifié" : ""}${brouillon.has(e.cle) ? " · non enregistré" : ""}</span>
               <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${ECHAP(cur)}</span></button>`;
           }).join("") : ""}
         </div>`;
       })
       .join("") || '<p style="color:#a79cad;margin:0">Aucun texte ne correspond.</p>';
+  }
 
-    const e = registre.find((x) => x.cle === sel);
-    const droite = e
-      ? `<div style="display:grid;gap:8px;align-content:start">
-          <div style="font-size:.78rem;color:#a79cad">${ECHAP(e.cle)} · ${statutDe(e.cle) === "valide" ? "✔ validé" : "🆕 à valider"}${modifDe(e.cle) ? " · modifié" : ""}</div>
-          <div style="font-size:.85rem;color:#a79cad">Texte d'origine : <span style="color:#f3ece1">${ECHAP(versTexte(e.defaut))}</span></div>
-          <textarea id="atTexte" rows="${Array.isArray(e.defaut) ? 6 : 4}" style="${CHAMP}">${ECHAP(versTexte(valeurDe(e)))}</textarea>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button data-act="enregistrer" style="${BTN2}">Enregistrer</button>
-            <button data-act="valider" style="${BTN}">Valider</button>
-            ${modifDe(e.cle) ? `<button data-act="supprimer" style="${BTN2}">Supprimer la modification</button>` : ""}
-          </div>
-        </div>`
+  /** Une ligne par réplique : statut, texte modifiable, validation (✅) et suppression (listes seulement). */
+  function colonneTexte(e) {
+    const lignes = courante(e);
+    const liste = estListe(e);
+    const nouv = lignes.map((t) => estNouvelle(t, valides));
+    const nb = nouv.filter(Boolean).length;
+    const enAttente = brouillon.has(e.cle);
+    const ligneHtml = (t, i) => `<div style="display:grid;grid-template-columns:auto 1fr auto auto;gap:6px;align-items:start">
+        <span title="${nouv[i] ? "À valider" : "Validé"}" style="padding-top:8px">${nouv[i] ? "🆕" : "✔"}</span>
+        <textarea data-ligne="${i}" rows="${Math.min(6, 1 + Math.ceil(String(t).length / 60))}" style="${CHAMP}">${ECHAP(t)}</textarea>
+        ${nouv[i] ? `<button data-ok="${i}" title="Je valide cette réplique" style="${BTN}">✅</button>` : "<span></span>"}
+        ${liste ? `<button data-del="${i}" title="Supprimer la ligne" style="${BTN2}">🗑️</button>` : "<span></span>"}</div>`;
+    return `<div style="display:grid;gap:8px;align-content:start">
+        <div style="font-size:.78rem;color:#a79cad">${ECHAP(e.cle)} · ${nb ? `🆕 ${nb} à valider` : "✔ validé"}${modifDe(e.cle) ? " · modifié" : ""}${enAttente ? " · non enregistré" : ""}</div>
+        <div style="font-size:.85rem;color:#a79cad">Texte d'origine : <span style="color:#f3ece1">${ECHAP(versTexte(e.defaut))}</span></div>
+        ${lignes.map(ligneHtml).join("")}
+        ${liste ? `<button data-add="1" style="${BTN2};justify-self:start">＋ Ajouter une ligne</button>` : ""}
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button data-act="enregistrer" style="${BTN2}" ${enAttente ? "" : "disabled"}>💾 Enregistrer</button>
+          ${nb ? `<button data-act="valider" style="${BTN}">✅ ${liste && nb > 1 ? `Tout valider (${nb})` : "Valider"}</button>` : ""}
+          ${modifDe(e.cle) ? `<button data-act="origine" style="${BTN2}">↩️ Texte d'origine</button>` : ""}
+        </div></div>`;
+  }
+
+  /** Vue « 📊 Résumé » : lignes par salle, à valider et par catégorie ; ⚠️ sous le seuil. */
+  function colonneResume() {
+    const rows = resume(registre, valeurDe, valides, seuil).sort((a, b) => a.total - b.total);
+    return `<div style="display:grid;gap:8px">
+      <div style="font-size:.85rem;color:#a79cad">Lignes par salle. Une ligne à valider est une réplique pas encore relue.${seuil ? ` ⚠️ = moins de ${seuil} lignes.` : ""}</div>
+      <table style="width:100%;border-collapse:collapse;font-size:.85rem">
+        <thead><tr style="text-align:left;color:#a79cad"><th style="padding:4px">Salle</th><th>Lignes</th><th>À valider</th><th>Catégories</th></tr></thead>
+        <tbody>${rows.map((r) => `<tr data-salle-res="${ECHAP(r.nom)}" style="cursor:pointer;border-top:1px solid #2a2433${r.faible ? ";color:#ffb3a3" : ""}">
+          <td style="padding:4px">${r.faible ? "⚠️ " : ""}${ECHAP(r.nom)}</td><td>${r.total}</td><td>${r.nouveaux}</td>
+          <td>${Object.entries(r.categories).map(([c, n]) => `${ECHAP(c)} ${n}`).join(" · ")}</td></tr>`).join("")}</tbody>
+      </table></div>`;
+  }
+
+  function vueEditeur() {
+    const tous = registre;
+    const nbNouveaux = tous.reduce((n, e) => n + nouveauxDe(e), 0);
+    const nbLignes = tous.reduce((n, e) => n + lignesDe(valeurDe(e)).filter((t) => !estVide(t)).length, 0);
+    const e = entree(sel);
+    const droite = vue === "resume" ? colonneResume()
+      : e ? colonneTexte(e)
       : '<p style="color:#a79cad;margin:0">Choisissez un texte à gauche.</p>';
 
     boite.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
         <b style="font-size:1.05rem">✏️ ${ECHAP(titre)}</b>
-        <span style="font-size:.85rem;color:#a79cad">🆕 ${nbNouveaux} à valider · ✔ ${nbValides} validés</span>
+        <span style="font-size:.85rem;color:#a79cad">🆕 ${nbNouveaux} à valider · ✔ ${nbLignes - nbNouveaux} validées</span>
         <button id="atX" style="${BTN2}">Fermer</button></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
         <input id="atFind" type="search" placeholder="Chercher…" value="${ECHAP(recherche)}" style="${CHAMP};width:auto;flex:1;min-width:180px">
+        <button id="atVueNouv" style="${vue === "nouveaux" ? BTN : BTN2}">🆕 À valider (${nbNouveaux})</button>
+        <button id="atVueRes" style="${vue === "resume" ? BTN : BTN2}">📊 Résumé</button>
         <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="atCacher" ${cacherValides ? "checked" : ""}> Cacher les validés</label>
         <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="atNouv" ${nouveauxSeuls ? "checked" : ""}> Nouveaux seulement</label>
       </div>
       <p id="atMsg" style="margin:0;min-height:1.4em;color:#9fe2a8"></p>
       <div id="commonEditeurCorps" style="display:grid;grid-template-columns:minmax(260px,2fr) 3fr;gap:12px;align-items:start">
-        <div style="display:grid;gap:8px;align-content:start;max-height:calc(100vh - 230px);min-height:200px;overflow:auto;padding-right:4px">${colonneGauche}</div>
+        <div style="display:grid;gap:8px;align-content:start;max-height:calc(100vh - 230px);min-height:200px;overflow:auto;padding-right:4px">${colonneGauche()}</div>
         <div style="border:1px solid #2a2433;border-radius:8px;padding:12px;position:sticky;top:0">${droite}</div>
       </div>`;
-
     boite.querySelector("#atX").onclick = fermer;
-    boite.querySelector("#atFind").oninput = (ev) => {
+    boite.querySelector("#atVueNouv").onclick = () => {
+      vue = vue === "nouveaux" ? "textes" : "nouveaux";
+      vueEditeur();
+    };
+    boite.querySelector("#atVueRes").onclick = () => {
+      vue = vue === "resume" ? "textes" : "resume";
+      vueEditeur();
+    };
+    const find = boite.querySelector("#atFind");
+    find.oninput = (ev) => {
       recherche = ev.target.value;
       vueEditeur();
       boite.querySelector("#atFind").focus();
@@ -291,87 +440,133 @@ function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api"
       nouveauxSeuls = ev.target.checked;
       vueEditeur();
     };
-    boite.querySelectorAll("[data-salle]").forEach((b) => {
-      b.onclick = () => {
-        const s = b.dataset.salle;
-        salles.set(s, salles.get(s) !== true);
-        vueEditeur();
-      };
-    });
-    boite.querySelectorAll("[data-cle]").forEach((b) => {
-      b.onclick = () => {
-        sel = b.dataset.cle;
-        vueEditeur();
-      };
-    });
-    if (e) {
-      boite.querySelectorAll("[data-act]").forEach((b) => {
-        b.onclick = () => action(e, b.dataset.act);
-      });
-    }
   }
 
-  async function action(e, act) {
-    const texte = boite.querySelector("#atTexte").value;
-    if (act === "supprimer") return supprimer(e);
-    if (act === "enregistrer") {
-      const v = depuisTexte(texte, e.defaut);
-      if (memeTexte(v, e.defaut) && !modifDe(e.cle)) return msg("Aucune modification à enregistrer.");
-      return envoyer(e, { v: memeTexte(v, e.defaut) ? null : v, valide: false }, "Enregistré : à valider.");
-    }
-    if (act === "valider") {
-      const v = depuisTexte(texte, e.defaut);
-      const sansChangement = memeTexte(v, e.defaut);
-      return envoyer(e, { v: sansChangement ? null : v, valide: true }, "Validé. Le texte est publié.");
-    }
-  }
+  // Délégation : les boutons sont recréés à chaque affichage.
+  boite.addEventListener("input", (ev) => {
+    const t = ev.target;
+    if (t.dataset.ligne === undefined || !sel) return;
+    const e = entree(sel);
+    const lignes = courante(e);
+    lignes[+t.dataset.ligne] = t.value;
+    brouillon.set(e.cle, lignes);
+    const b = boite.querySelector('[data-act="enregistrer"]');
+    if (b) b.disabled = false;
+    msg("");
+  });
 
-  async function envoyer(e, corps, ok) {
-    const url = `${base}/textes/${encodeURIComponent(jeu)}/${encodeURIComponent(e.cle)}`;
-    try {
-      const r = await fetch(url, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", "X-Common-Password": mdp },
-        body: JSON.stringify(corps),
-      });
-      if (r.status === 401) {
-        mdp = "";
-        return vueConnexion(true);
-      }
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({}));
-        return msg(d.error || `Échec (${r.status})`);
-      }
-      await chargerEtat();
-      appliqueLocal(e.cle);
+  boite.addEventListener("click", async (ev) => {
+    const b = ev.target.closest("button, [data-salle-res]");
+    if (!b) return;
+    const d = b.dataset;
+    if (d.salle !== undefined) {
+      salles.set(d.salle, salles.get(d.salle) !== true);
+      return vueEditeur();
+    }
+    if (d.salleRes !== undefined) {
+      vue = "textes";
+      salles.set(d.salleRes, true);
+      sel = registre.find((x) => (x.salle || salleDe(x.cle)) === d.salleRes)?.cle ?? null;
+      return vueEditeur();
+    }
+    if (d.cle !== undefined) {
+      sel = d.cle;
+      return vueEditeur();
+    }
+    const e = entree(sel);
+    if (!e) return;
+    if (d.ok !== undefined) return valider(e, [+d.ok]);
+    if (d.del !== undefined) {
+      const lignes = courante(e);
+      lignes.splice(+d.del, 1);
+      brouillon.set(e.cle, lignes);
+      return vueEditeur();
+    }
+    if (d.add !== undefined) {
+      brouillon.set(e.cle, courante(e).concat([""]));
       vueEditeur();
-      msg(ok, true);
-    } catch {
-      msg("Serveur injoignable.");
+      const zones = boite.querySelectorAll("textarea[data-ligne]");
+      zones[zones.length - 1]?.focus();
+      return;
+    }
+    if (d.act === "enregistrer") return enregistrer(e);
+    if (d.act === "valider") return valider(e, null);
+    if (d.act === "origine") return supprimer(e);
+  });
+
+  /**
+   * Enregistre les lignes saisies (sans valider). Renvoie « ok », « rien » (saisie identique au texte d'origine,
+   * rien à envoyer) ou « erreur » (affichée).
+   */
+  async function enregistrer(e) {
+    const envoi = envoiDe(e, courante(e));
+    if (memeTexte(envoi, e.defaut)) {
+      brouillon.delete(e.cle);
+      if (modifDe(e.cle)) await retablir(e);
+      else {
+        vueEditeur();
+        msg("Aucune modification à enregistrer.");
+      }
+      return "rien";
+    }
+    const ok = await action(async () => {
+      await api("PUT", `/textes/${encodeURIComponent(jeu)}/${encodeURIComponent(e.cle)}`, { v: envoi, valide: false });
+      await chargerEtat();
+      brouillon.delete(e.cle);
+      appliqueLocal(e.cle);
+      return true;
+    });
+    if (!ok) return "erreur";
+    vueEditeur();
+    msg("Enregistré : à valider.", true);
+    return "ok";
+  }
+
+  /** Valide des lignes (toutes les nouvelles si indices est null) : enregistre d'abord une saisie en cours. */
+  async function valider(e, indices) {
+    if (brouillon.has(e.cle)) {
+      if ((await enregistrer(e)) === "erreur") return;
+      indices = null; // les lignes enregistrées ont pu changer d'index (lignes vides retirées)
+    }
+    const lignes = lignesDe(valeurDe(e));
+    const cibles = indices ? indices.map((i) => lignes[i]) : lignes;
+    const empreintes = cibles.filter((t) => !estVide(t) && !valides.has(hacher(t))).map(hacher);
+    if (!empreintes.length) return msg("Rien à valider.");
+    const ok = await action(async () => {
+      await api("PUT", `/valides/${encodeURIComponent(jeu)}`, { ajouter: [...new Set(empreintes)] });
+      await chargerEtat();
+      return true;
+    });
+    if (ok) {
+      vueEditeur();
+      msg(empreintes.length > 1 ? `${empreintes.length} textes validés.` : "Texte validé.", true);
     }
   }
 
-  async function supprimer(e) {
-    const url = `${base}/textes/${encodeURIComponent(jeu)}/${encodeURIComponent(e.cle)}`;
-    try {
-      const r = await fetch(url, { method: "DELETE", headers: { "X-Common-Password": mdp } });
-      if (r.status === 401) {
-        mdp = "";
-        return vueConnexion(true);
-      }
-      if (!r.ok) return msg(`Échec (${r.status})`);
+  /** Retour au texte d'origine (sans demander confirmation) : supprime la modification publiée. */
+  async function retablir(e) {
+    const ok = await action(async () => {
+      await api("DELETE", `/textes/${encodeURIComponent(jeu)}/${encodeURIComponent(e.cle)}`);
       await chargerEtat();
       appliqueLocal(e.cle);
+      return true;
+    });
+    if (ok) {
       vueEditeur();
       msg("Modification supprimée : retour au texte d'origine.", true);
-    } catch {
-      msg("Serveur injoignable.");
     }
+  }
+
+  /** Bouton « ↩️ Texte d'origine », avec confirmation. */
+  async function supprimer(e) {
+    if (!confirm("Revenir au texte d’origine ?")) return;
+    brouillon.delete(e.cle);
+    await retablir(e);
   }
 
   vueConnexion(false);
   return { fermer };
 }
 
-return { creerTextes, valeurValide, ouvrirEditeur, valeurAffichee, estModifie, filtrer, chargerTextes, appliquerTextes, appliquerDans, salleDe };
+return { creerTextes, valeurValide, ouvrirEditeur, valeurAffichee, estModifie, filtrer, chargerTextes, appliquerTextes, appliquerDans, salleDe, hacher, estNouvelle, lignesNouvelles, statutChamp, champVisible, resume };
 })();

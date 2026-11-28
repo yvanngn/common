@@ -60,3 +60,11 @@ npm test                          # tests du serveur et du client, sans base ni 
 node tools/build.mjs              # regénère dist/common.js
 PORT=3200 node server/main.mjs    # sans DATABASE_URL : stockage en mémoire, pour essayer
 ```
+
+## Validation par ligne (moteur générique)
+
+- Un texte est validé par son empreinte (`hacher`, même formule que farmwest) : `client/logique.mjs` (navigateur) et `server/hash.mjs` (serveur) doivent rester identiques.
+- `GET /api/valides/:jeu` (public) renvoie les empreintes validées ; `PUT /api/valides/:jeu` (mot de passe) accepte `{ajouter: [...], retirer: [...]}`.
+- Un `PUT /api/textes/...` avec `valide: true` valide aussi les empreintes de la valeur envoyée.
+- L'éditeur accepte `seuil` (alerte du résumé par salle), `registre[].salle` et `registre[].categorie` (regroupement du résumé).
+- Tests navigateur de l'éditeur : `node tests/editeur.e2e.mjs` (Playwright installé).
