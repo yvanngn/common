@@ -79,7 +79,7 @@ function page(app, erreur, indisponible) {
 <body>
 <form method="post" action="">
   <h1>${esc(info.titre)}</h1>
-  <p>Entrez le mot de passe de la famille.</p>
+  <p>Mot de passe</p>
   <input type="password" name="mot_de_passe" autocomplete="current-password" required autofocus aria-label="Mot de passe">
   <button type="submit">Entrer</button>
   <p class="erreur" role="alert">${esc(message)}</p>
