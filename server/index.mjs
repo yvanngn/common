@@ -7,6 +7,9 @@
 //   DELETE /api/textes/:jeu/:clé         -> 200 (auth)       retour à la valeur d'origine du build
 //   GET    /api/valides/:jeu             -> [empreinte, ...]   (public : les textes relus, voir client/logique.mjs)
 //   PUT    /api/valides/:jeu             -> 200 (auth)       corps { "ajouter": [...], "retirer": [...] } (empreintes)
+//   GET    /api/prix/:jeu                -> { id: prix }     (public : les jeux qui ont des objets lisent leurs prix modifiés)
+//   PUT    /api/prix/:jeu/:id            -> 200 (auth)       corps { "v": nombre >= 0 }
+//   DELETE /api/prix/:jeu/:id            -> 200 (auth)       retour au prix d'origine du build
 //   GET    /api/auth                     -> 200 si le mot de passe est bon (auth)
 //   /api/acces/<jeu>/(login|check|logout)  accès par mot de passe aux jeux protégés (voir acces.mjs)
 //
@@ -127,6 +130,27 @@ export function createApp({ store, password, acces = null, now = () => Date.now(
         await store.validesAjouter(jeu, ajouter, par);
         await store.validesRetirer(jeu, retirer);
         return json(res, 200, { ok: true, ajoutees: ajouter.length, retirees: retirer.length });
+      }
+      throw new HttpError(405, "méthode non permise");
+    }
+    const px = url.pathname.match(/^\/api\/prix\/([^/]+)(?:\/([^/]+))?$/);
+    if (px) {
+      const jeu = decodeURIComponent(px[1]);
+      const id = px[2] === undefined ? undefined : decodeURIComponent(px[2]);
+      if (!JEU_RE.test(jeu)) throw new HttpError(404, "jeu inconnu");
+      if (id !== undefined && !CLE_RE.test(id)) throw new HttpError(400, "objet invalide");
+      if (id === undefined && req.method === "GET") return json(res, 200, await store.prixDe(jeu));
+      if (id !== undefined && (req.method === "PUT" || req.method === "DELETE")) {
+        const par = verifier(req);
+        if (req.method === "DELETE") {
+          await store.prixRemove(jeu, id);
+          return json(res, 200, { ok: true });
+        }
+        const corps = await lireJson(req);
+        const v = corps && corps.v;
+        if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1e9) throw new HttpError(400, "prix invalide : un nombre entre 0 et 1 000 000 000");
+        await store.prixSet(jeu, id, Math.round(v * 100) / 100, par);
+        return json(res, 200, { ok: true, id });
       }
       throw new HttpError(405, "méthode non permise");
     }

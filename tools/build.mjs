@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const racine = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FICHIERS = ["client/logique.mjs", "client/chargement.mjs", "client/textes.mjs", "client/editeur.mjs"];
 const EXPORTS = ["creerTextes", "valeurValide", "ouvrirEditeur", "valeurAffichee", "estModifie", "filtrer",
-  "chargerTextes", "appliquerTextes", "appliquerDans", "salleDe", "hacher", "estNouvelle", "lignesNouvelles", "statutChamp", "champVisible", "resume"];
+  "chargerTextes", "chargerPrix", "appliquerTextes", "appliquerDans", "salleDe", "hacher", "estNouvelle", "lignesNouvelles", "statutChamp", "champVisible", "resume"];
 
 export function construire() {
   const corps = FICHIERS.map((f) => {

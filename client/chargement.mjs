@@ -55,3 +55,23 @@ export function appliquerDans(modifs, racine) {
   }
   return n;
 }
+
+/**
+ * Prix des objets modifiés depuis l'éditeur (jeux qui ont des objets et des prix) : { id: prix }.
+ * Sans réseau, le jeu garde les prix d'origine de son build.
+ *   const prix = await chargerPrix('farmwest', '/atelier/api'); for (const [id, p] of Object.entries(prix)) if (ITEMS[id]) ITEMS[id].p = p;
+ */
+export async function chargerPrix(jeu, base = "/atelier/api", { timeout = 4000 } = {}) {
+  const ctl = new AbortController();
+  const minuteur = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const r = await fetch(`${base}/prix/${encodeURIComponent(jeu)}`, { signal: ctl.signal, cache: "no-store" });
+    if (!r.ok) return {};
+    const data = await r.json();
+    return data && typeof data === "object" && !Array.isArray(data) ? data : {};
+  } catch {
+    return {};
+  } finally {
+    clearTimeout(minuteur);
+  }
+}

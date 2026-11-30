@@ -6,6 +6,12 @@
 //     modifs   : objet des modifications publiées (mis à jour après chaque action)
 //     appliquer(cle, valeur|null) : met le texte à jour dans le jeu sans recharger la page
 //     seuil    : (facultatif) salles qui ont moins de lignes que ça sont signalées dans le résumé
+//     prix     : (facultatif, seulement pour les jeux qui ont des objets et des prix) { objets, icone, appliquer, devise }
+//                  objets : [{ id, nom, prix (prix d'origine du build), icone?, categorie? }]
+//                  icone(id) : HTML de l'icône telle qu'elle apparaît dans le jeu (sinon objet.icone, émoji ou HTML)
+//                  appliquer(id, prix|null) : met le prix à jour dans le jeu (null = retour au prix d'origine)
+//                  devise : texte après le prix (« 💰 » par défaut)
+//                Sans cette option, l'onglet « 💰 Prix » n'apparaît pas : les autres jeux n'ont rien de changé.
 //
 // Mise en page : à gauche les textes regroupés par salle, à droite le texte sélectionné : une ligne par réplique,
 // avec son statut (🆕 à valider, ✔ validé), la validation ligne par ligne (✅) ou en bloc, la suppression de ligne,
@@ -40,7 +46,7 @@ function ajouterStyle() {
   document.head.appendChild(st);
 }
 
-export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api", titre = "Textes du jeu", seuil = 0 }) {
+export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/atelier/api", titre = "Textes du jeu", seuil = 0, prix = null }) {
   ajouterStyle();
   const ov = document.createElement("div");
   ov.id = "atelierEditeur";
@@ -54,7 +60,8 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
   let etat = {};            // clé -> { v, statut, par, quand } (modifications publiées)
   let valides = new Set();  // empreintes des textes relus
   let sel = null;
-  let vue = "textes";       // « textes » | « nouveaux » (À valider) | « resume »
+  let vue = "textes";       // « textes » | « nouveaux » (À valider) | « resume » | « prix » (seulement si l'option prix est donnée)
+  let prixEtat = {};        // id -> prix modifié (jeux à objets)
   let cacherValides = true;
   let nouveauxSeuls = false;
   let recherche = "";
@@ -125,6 +132,48 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
     ]);
     etat = r1.ok ? await r1.json() : {};
     valides = new Set(r2.ok ? await r2.json() : []);
+    if (prix) {
+      const r3 = await fetch(`${base}/prix/${encodeURIComponent(jeu)}`, { cache: "no-store" }).catch(() => null);
+      prixEtat = r3 && r3.ok ? await r3.json() : {};
+    }
+  }
+
+  // --- Onglet « Prix » (jeux à objets) : générique, le service ne connaît pas les objets du jeu.
+  const prixDe = (o) => (Object.prototype.hasOwnProperty.call(prixEtat, o.id) ? prixEtat[o.id] : o.prix);
+  const iconeDe = (o) => {
+    const h = prix.icone ? prix.icone(o.id) : o.icone;
+    return h || o.icone || "❔";
+  };
+  function colonnePrix() {
+    const q = recherche.trim().toLowerCase();
+    const liste = prix.objets.filter((o) => !q || `${o.nom} ${o.id} ${o.categorie || ""}`.toLowerCase().includes(q));
+    const dev = ECHAP(prix.devise || "💰");
+    const nbMod = prix.objets.filter((o) => Object.prototype.hasOwnProperty.call(prixEtat, o.id)).length;
+    return `<div style="display:grid;gap:8px">
+      <div style="font-size:.85rem;color:#a79cad">Prix des objets, avec leur icône telle qu'elle apparaît dans le jeu. ${nbMod} prix modifié${nbMod > 1 ? "s" : ""} · ${liste.length} objet${liste.length > 1 ? "s" : ""} affiché${liste.length > 1 ? "s" : ""}. Entrée ou clic ailleurs pour enregistrer.</div>
+      <div style="max-height:calc(100vh - 260px);overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:.9rem">
+        <thead><tr style="text-align:left;color:#a79cad;position:sticky;top:0;background:#17141d"><th style="padding:4px">Icône</th><th>Objet</th><th>Origine</th><th>Prix</th><th></th></tr></thead>
+        <tbody>${liste.map((o) => {
+          const mod = Object.prototype.hasOwnProperty.call(prixEtat, o.id);
+          return `<tr style="border-top:1px solid #2a2433"><td style="padding:4px;width:44px;font-size:1.4rem;line-height:1">${iconeDe(o)}</td>
+            <td>${ECHAP(o.nom)}<div style="font-size:.72rem;color:#a79cad">${ECHAP(o.id)}${o.categorie ? " · " + ECHAP(o.categorie) : ""}</div></td>
+            <td style="color:#a79cad">${ECHAP(o.prix)} ${dev}</td>
+            <td><input type="number" min="0" step="1" data-prix="${ECHAP(o.id)}" value="${ECHAP(prixDe(o))}" style="${CHAMP};width:90px;${mod ? "border-color:#f5b841" : ""}"> ${dev}</td>
+            <td>${mod ? `<button data-prix-origine="${ECHAP(o.id)}" title="Revenir au prix d'origine" style="${BTN2}">↩️</button>` : ""}</td></tr>`;
+        }).join("")}</tbody></table></div></div>`;
+  }
+  async function enregistrerPrix(id, texte) {
+    const o = prix.objets.find((x) => x.id === id);
+    const v = Number(texte);
+    if (!o || texte === "" || !Number.isFinite(v) || v < 0) return msg("Prix invalide.");
+    const ok = await action(async () => {
+      if (v === o.prix) await api("DELETE", `/prix/${encodeURIComponent(jeu)}/${encodeURIComponent(id)}`);
+      else await api("PUT", `/prix/${encodeURIComponent(jeu)}/${encodeURIComponent(id)}`, { v });
+      await chargerEtat();
+      prix.appliquer(id, Object.prototype.hasOwnProperty.call(prixEtat, id) ? prixEtat[id] : null);
+      return true;
+    });
+    if (ok) { vueEditeur(); msg(`Prix de « ${o.nom} » enregistré.`, true); }
   }
 
   function appliqueLocal(cle) {
@@ -249,14 +298,15 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
         <input id="atFind" type="search" placeholder="Chercher…" value="${ECHAP(recherche)}" style="${CHAMP};width:auto;flex:1;min-width:180px">
         <button id="atVueNouv" style="${vue === "nouveaux" ? BTN : BTN2}">🆕 À valider (${nbNouveaux})</button>
         <button id="atVueRes" style="${vue === "resume" ? BTN : BTN2}">📊 Résumé</button>
+        ${prix ? `<button id="atVuePrix" style="${vue === "prix" ? BTN : BTN2}">💰 Prix</button>` : ""}
         <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="atCacher" ${cacherValides ? "checked" : ""}> Cacher les validés</label>
         <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="atNouv" ${nouveauxSeuls ? "checked" : ""}> Nouveaux seulement</label>
       </div>
       <p id="atMsg" style="margin:0;min-height:1.4em;color:#9fe2a8"></p>
-      <div id="commonEditeurCorps" style="display:grid;grid-template-columns:minmax(260px,2fr) 3fr;gap:12px;align-items:start">
+      ${vue === "prix" && prix ? `<div style="border:1px solid #2a2433;border-radius:8px;padding:12px">${colonnePrix()}</div>` : `<div id="commonEditeurCorps" style="display:grid;grid-template-columns:minmax(260px,2fr) 3fr;gap:12px;align-items:start">
         <div id="atGauche" style="display:grid;gap:8px;align-content:start;max-height:calc(100vh - 230px);min-height:200px;overflow:auto;padding-right:4px">${colonneGauche()}</div>
         <div style="border:1px solid #2a2433;border-radius:8px;padding:12px;position:sticky;top:0">${droite}</div>
-      </div>`;
+      </div>`}`;
     { const g1 = boite.querySelector("#atGauche"); if (g1) g1.scrollTop = haut; boite.scrollTop = hautBoite; }
     boite.querySelector("#atX").onclick = fermer;
     boite.querySelector("#atVueNouv").onclick = () => {
@@ -265,6 +315,11 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
     };
     boite.querySelector("#atVueRes").onclick = () => {
       vue = vue === "resume" ? "textes" : "resume";
+      vueEditeur();
+    };
+    const vp = boite.querySelector("#atVuePrix");
+    if (vp) vp.onclick = () => {
+      vue = vue === "prix" ? "textes" : "prix";
       vueEditeur();
     };
     const find = boite.querySelector("#atFind");
@@ -296,10 +351,19 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
     msg("");
   });
 
+  boite.addEventListener("change", (ev) => {
+    const t = ev.target;
+    if (prix && t.dataset && t.dataset.prix !== undefined) enregistrerPrix(t.dataset.prix, t.value);
+  });
+
   boite.addEventListener("click", async (ev) => {
     const b = ev.target.closest("button, [data-salle-res]");
     if (!b) return;
     const d = b.dataset;
+    if (d.prixOrigine !== undefined && prix) {
+      const o = prix.objets.find((x) => x.id === d.prixOrigine);
+      return o && enregistrerPrix(o.id, String(o.prix));
+    }
     if (d.salle !== undefined) {
       salles.set(d.salle, salles.get(d.salle) !== true);
       return vueEditeur();

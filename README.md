@@ -27,6 +27,16 @@ Le code de sprite-editor n'a plus de rôle dans ces accès : la galerie de Trott
 
 L'authentification passe par l'en-tête `X-Common-Password`, comparé à `COMMON_PASSWORD`. L'ancien en-tête `X-Atelier-Password` et la variable `ATELIER_PASSWORD` sont encore acceptés pour les jeux déjà publiés. Sans mot de passe, l'écriture est refusée (503). Après 20 échecs par adresse, les tentatives sont bloquées 15 minutes.
 
+## Prix des objets (jeux qui ont des objets)
+
+Onglet « 💰 Prix » de l'éditeur, activé seulement si le jeu passe l'option `prix` à `ouvrirEditeur` (voir l'en-tête de `client/editeur.mjs`) ; les autres jeux ne le voient pas. Le service ne connaît pas les objets : le jeu fournit la liste (id, nom, prix d'origine, icône telle qu'elle apparaît dans le jeu) et applique les prix reçus.
+
+| Méthode | Chemin | Auth | Rôle |
+|---|---|---|---|
+| GET | `/api/prix/<jeu>` | non | prix modifiés : `{ id: prix }` (côté jeu : `COMMON.chargerPrix(jeu, base)`) |
+| PUT | `/api/prix/<jeu>/<id>` | oui | corps `{ "v": 12 }` (nombre ≥ 0) |
+| DELETE | `/api/prix/<jeu>/<id>` | oui | retour au prix d'origine du build |
+
 ## Accès aux jeux protégés
 
 | Méthode | Chemin | Rôle |

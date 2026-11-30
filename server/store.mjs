@@ -6,6 +6,7 @@
 //   remove(jeu, clé)               -> retour au texte d'origine et à l'état « nouveau »
 //   validesDe(jeu)                 -> [empreinte, ...]   (textes relus une fois, par empreinte : voir hash.mjs)
 //   validesAjouter(jeu, [h], par)  /  validesRetirer(jeu, [h])
+//   prixDe(jeu) -> { id: prix }  /  prixSet(jeu, id, v, par)  /  prixRemove(jeu, id)   (prix des objets, pour les jeux qui en ont)
 //
 // statut : 'nouveau' (à valider) ou 'valide'. Une clé sans ligne est « nouveau ».
 //
@@ -39,6 +40,18 @@ export class MemoryStore {
   }
   async remove(jeu, k) {
     this.lignes.delete(`${jeu}\u0000${k}`);
+  }
+  // Prix des objets (jeux qui ont des objets et des prix : onglet « Prix » de l'éditeur). Générique : le service ne connaît pas les objets.
+  async prixDe(jeu) {
+    return Object.fromEntries([...(this.prix?.get(jeu) || new Map())].map(([id, l]) => [id, l.v]));
+  }
+  async prixSet(jeu, id, v, par, quand = new Date()) {
+    this.prix ||= new Map();
+    if (!this.prix.has(jeu)) this.prix.set(jeu, new Map());
+    this.prix.get(jeu).set(id, { v, par, quand });
+  }
+  async prixRemove(jeu, id) {
+    this.prix?.get(jeu)?.delete(id);
   }
   async validesDe(jeu) {
     return [...(this.valides.get(jeu) || new Map()).keys()];
@@ -75,6 +88,15 @@ export class PgStore {
         quand timestamptz not null default now(),
         primary key (jeu, k)
       )`);
+    await this.pool.query(`
+      create table if not exists prix (
+        jeu text not null,
+        id text not null,
+        v double precision not null,
+        par text not null default '',
+        quand timestamptz not null default now(),
+        primary key (jeu, id)
+      )`);
     // Mises à jour pour les bases créées avant les statuts
     await this.pool.query("alter table textes alter column v drop not null");
     await this.pool.query("alter table textes add column if not exists statut text not null default 'nouveau'");
@@ -99,6 +121,20 @@ export class PgStore {
   }
   async remove(jeu, k) {
     await this.pool.query("delete from textes where jeu = $1 and k = $2", [jeu, k]);
+  }
+  async prixDe(jeu) {
+    const { rows } = await this.pool.query("select id, v from prix where jeu = $1", [jeu]);
+    return Object.fromEntries(rows.map((r) => [r.id, Number(r.v)]));
+  }
+  async prixSet(jeu, id, v, par) {
+    await this.pool.query(
+      `insert into prix (jeu, id, v, par, quand) values ($1, $2, $3, $4, now())
+       on conflict (jeu, id) do update set v = excluded.v, par = excluded.par, quand = now()`,
+      [jeu, id, v, par],
+    );
+  }
+  async prixRemove(jeu, id) {
+    await this.pool.query("delete from prix where jeu = $1 and id = $2", [jeu, id]);
   }
   async validesDe(jeu) {
     const { rows } = await this.pool.query("select h from textes_valides where jeu = $1", [jeu]);
