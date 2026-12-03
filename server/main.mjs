@@ -17,7 +17,7 @@ if (process.env.DATABASE_URL) {
   store = new MemoryStore();
 }
 await store.init();
-const password = process.env.COMMON_PASSWORD || process.env.ATELIER_PASSWORD || "";
+const password = process.env.COMMON_PIN || "1984";   // 03/12 (l'utilisateur) : code PIN à chiffres, le même pour tous les jeux (avant : COMMON_PASSWORD)
 if (!password) console.warn("COMMON_PASSWORD absent : lecture seule.");
 const acces = createAcces({
   mots: {
