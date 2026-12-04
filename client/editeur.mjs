@@ -185,7 +185,7 @@ export function ouvrirEditeur({ jeu, registre, modifs, appliquer, base = "/ateli
   function vueConnexion(erreur) {
     boite.innerHTML = `<b style="font-size:1.05rem">✏️ ${ECHAP(titre)}</b>
       <p style="margin:0;color:#a79cad">Code de l'éditeur (chiffres).</p>
-      <input id="atPwd" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" style="${CHAMP}">
+      <input id="atPwd" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" style="${CHAMP};-webkit-text-security:disc">   <!-- 05/12 : masqué sans type="password" (Chrome alertait sur un « mot de passe divulgué ») -->
       <div style="display:flex;gap:8px"><button id="atOk" style="${BTN}">Entrer</button><button id="atX" style="${BTN2}">Fermer</button></div>
       <p id="atMsg" style="margin:0;min-height:1.4em;color:#ff9a8a">${erreur ? "Mot de passe incorrect." : ""}</p>`;
     const entrer = async () => {
